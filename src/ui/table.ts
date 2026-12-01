@@ -56,7 +56,10 @@ export class TableScreen implements Screen {
   private readonly link: TableLink
   private readonly me: string
   private readonly onLeave: () => void
-  private readonly onResize = () => this.layoutHand()
+  private readonly onResize = () => {
+    this.placeActions()
+    this.layoutHand()
+  }
   private readonly onKey = (event: KeyboardEvent) => this.keyboard(event)
   private readonly onVisible = () => {
     if (!document.hidden) document.title = TITLE
@@ -101,6 +104,7 @@ export class TableScreen implements Screen {
     this.root.addEventListener('pointerdown', (event) => (this.touch = event.pointerType === 'touch'))
     keepAwake(true)
     window.addEventListener('resize', this.onResize)
+    this.placeActions()
     window.addEventListener('keydown', this.onKey)
     document.addEventListener('visibilitychange', this.onVisible)
     this.stopNotices = link.onNotice?.((text) => this.toast(text)) ?? null
@@ -279,6 +283,16 @@ export class TableScreen implements Screen {
     const call = `<button class="btn btn--primary ${remind}" data-act="last" aria-keyshortcuts="L" ${canCall ? '' : 'aria-disabled="true"'}>Last card</button>`
     const challenge = view.canChallenge ? '<button class="btn btn--accent" data-act="challenge" aria-keyshortcuts="C">Challenge</button>' : ''
     return `${main}${challenge}${call}`
+  }
+
+  // On a phone the buttons sit under your hand, where thumbs are · on PC they move up under the piles
+  private placeActions(): void {
+    const actions = $(this.root, '[data-actions]')
+    const wide = window.matchMedia('(min-width: 900px) and (min-height: 560px)').matches
+    const home = wide ? $(this.root, '.centre') : $(this.root, '[data-me]')
+    if (actions.parentElement === home) return
+    if (wide) home.insertBefore(actions, $(this.root, '[data-toast]'))
+    else home.append(actions)
   }
 
   // Cards overlap more as the hand grows, so they always fit the width

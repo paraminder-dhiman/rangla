@@ -421,7 +421,7 @@
     grid-column: 1;
     grid-row: 3;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(200px, 14vw, 300px);
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto;
     column-gap: clamp(20px, 2vw, 40px);
     padding: 6px 0 0;
@@ -443,8 +443,9 @@
     font-size: clamp(11px, 0.75vw, 14px);
     color: var(--muted);
   }
-  .actions { flex-direction: column; justify-content: flex-end; gap: clamp(8px, 1vh, 14px); padding-bottom: 6px; }
-  .actions .btn { flex: none; min-height: clamp(48px, 5.4vh, 64px); border-radius: 32px; font-size: clamp(16px, 1vw, 19px); }
+  /* The buttons sit side by side under the piles · the hand gets the full width below */
+  .centre .actions { flex-direction: row; justify-content: center; gap: clamp(10px, 1vw, 16px); }
+  .actions .btn { flex: none; width: clamp(150px, 11vw, 230px); min-height: clamp(46px, 5vh, 60px); border-radius: 32px; font-size: clamp(15px, 1vw, 18px); }
 }
 
 /* ─── Reactions ─── */
@@ -491,7 +492,7 @@
 .reaction-float .reaction--phrase { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
 
 @media (min-width: 900px) and (min-height: 560px) {
-  .tray { right: auto; left: 0; bottom: calc(100% + 10px); }
+  .tray { bottom: calc(100% + 10px); }
   .tray__faces { grid-template-columns: repeat(6, 52px); }
   .tray__face { width: 52px; height: 52px; }
 }
