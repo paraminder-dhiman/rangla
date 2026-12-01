@@ -1,6 +1,10 @@
 import { buildDeck } from '../engine/cards'
 import type { Seat } from '../engine/state'
-import { GameHost, type HostSnapshot } from '../game/host'
+import { GameHost, type HostOptions, type HostSnapshot } from '../game/host'
+import { APP_ID, cleanRoomCode, newRoomCode } from '../net/protocol'
+import { RoomClient } from '../net/room-client'
+import { RoomHost } from '../net/room-host'
+import { openTrysteroRoom } from '../net/transport'
 import { land } from './anim'
 import { audio } from './audio'
 import { pickAvatars } from './avatar'
@@ -8,7 +12,8 @@ import { cardHTML } from './cards'
 import { openMotionPanel } from './motion'
 import { homeScreen, settingsScreen, soloSetupScreen, type Screen } from './screens'
 import { clearSavedGame, loadSavedGame, prefs, saveGame } from './storage'
-import { speedFactor, TableScreen } from './table'
+import { friendsScreen, LobbyScreen, roomLink } from './rooms'
+import { dealDuration, speedFactor, TableScreen } from './table'
 import { applyTheme } from './theme'
 
 const BOT_NAMES = ['Aarav', 'Meera', 'Kabir', 'Zoya', 'Dev', 'Isha', 'Neel', 'Tara', 'Rohan']
@@ -18,6 +23,9 @@ export function startApp(root: HTMLElement): void {
   applyTheme()
   let current: Screen | null = null
   let host: GameHost | null = null
+  let room: RoomHost | null = null
+  let client: RoomClient | null = null
+  let stopClient: (() => void)[] = []
 
   // Sound can only start after the first tap or key press
   const unlock = () => audio.unlock()
@@ -31,15 +39,33 @@ export function startApp(root: HTMLElement): void {
     window.scrollTo(0, 0)
   }
 
-  const hostOptions = () => ({ botSpeed: speedFactor(), onSave: (snapshot: HostSnapshot | null) => (snapshot ? saveGame(snapshot) : clearSavedGame()) })
+  const hostOptions = (): HostOptions => ({
+    botSpeed: speedFactor(),
+    label: 'Solo game',
+    dealHold: dealDuration,
+    onSave: (snapshot: HostSnapshot | null) => (snapshot ? saveGame(snapshot) : clearSavedGame()),
+  })
+
+  // Leaves any room we're in · hosting closes it for everyone
+  const leaveRoom = () => {
+    room?.close()
+    room = null
+    for (const stop of stopClient) stop()
+    stopClient = []
+    client?.leave()
+    client = null
+  }
 
   const home = () => {
     host?.destroy()
     host = null
+    leaveRoom()
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search)
     const saved = loadSavedGame<HostSnapshot>()
     show(
       homeScreen({
         solo: setup,
+        friends: () => friends(),
         resume: saved?.version === 1 ? () => resume(saved) : null,
         settings: () => show(settingsScreen({ back: home })),
         tune,
@@ -72,6 +98,110 @@ export function startApp(root: HTMLElement): void {
     }
   }
 
+  // ─── Rooms ───────────────────────────────────────────────────
+
+  const shareBase = () => (location.protocol.startsWith('http') ? location.href : 'https://paraminder-dhiman.github.io/rangla/')
+
+  const friends = (prefill = '') => show(friendsScreen({ back: home, create: createRoom, join: joinRoom }, prefill))
+
+  const createRoom = async () => {
+    leaveRoom()
+    const code = newRoomCode()
+    let transport
+    try {
+      transport = await openTrysteroRoom(APP_ID, code)
+    } catch {
+      return friends()
+    }
+    const roomHost = new RoomHost(transport, {
+      code,
+      name: prefs.name,
+      avatar: prefs.avatar,
+      rules: { ...prefs.rules },
+      pickBot: (taken) => {
+        const used = new Set(room?.lobby.seats.map((s) => s.name))
+        const name = BOT_NAMES.find((n) => !used.has(n)) ?? `Bot ${used.size}`
+        return { name, avatar: pickAvatars(1, taken)[0] }
+      },
+      hostOptions: () => ({ botSpeed: speedFactor(), dealHold: dealDuration }),
+    })
+    room = roomHost
+    history.replaceState(null, '', `#/room/${code}`)
+    hostLobby(roomHost)
+  }
+
+  const hostLobby = (roomHost: RoomHost) => {
+    const rules = { ...roomHost.lobby.rules }
+    const lobby = new LobbyScreen(roomHost.code, {
+      isHost: true,
+      myId: () => roomHost.myId,
+      link: roomLink(roomHost.code, shareBase()),
+      leave: home,
+      rules,
+      addBot: () => roomHost.addBot(),
+      remove: (id) => roomHost.removeSeat(id),
+      rulesChanged: () => roomHost.setRules(rules),
+      start: () => {
+        const started = roomHost.start()
+        if (started) show(new TableScreen(roomHost.link(() => hostLobby(roomHost)), roomHost.myId, home))
+        return started
+      },
+    })
+    const stop = roomHost.onLobby((state) => lobby.setLobby(state))
+    show({ root: lobby.root, dispose: stop })
+  }
+
+  const joinRoom = async (code: string) => {
+    leaveRoom()
+    let transport
+    try {
+      transport = await openTrysteroRoom(APP_ID, code)
+    } catch {
+      return friends(code)
+    }
+    const joined = new RoomClient(transport, code, { clientId: clientId(), name: prefs.name, avatar: prefs.avatar })
+    client = joined
+    history.replaceState(null, '', `#/room/${code}`)
+
+    let lobby: LobbyScreen | null = null
+    let playing = false
+    const showLobby = () => {
+      playing = false
+      lobby = new LobbyScreen(code, { isHost: false, myId: () => joined.myId, link: roomLink(code, shareBase()), leave: home })
+      if (joined.lobby) lobby.setLobby(joined.lobby)
+      show(lobby)
+    }
+    const showTable = () => {
+      if (playing || !joined.myId) return
+      playing = true
+      lobby = null
+      show(new TableScreen(joined.link(), joined.myId, home))
+    }
+
+    showLobby()
+    stopClient.push(
+      joined.onStatus((status) => {
+        // Losing the host mid-game drops back to the lobby screen, which explains what happened
+        if (playing && status.kind !== 'joined' && status.kind !== 'searching') showLobby()
+        lobby?.showStatus(status)
+      }),
+      joined.onLobby((state) => {
+        if (state.phase === 'lobby' && playing) showLobby()
+        lobby?.setLobby(state)
+      }),
+      joined.onGameStart(showTable),
+    )
+  }
+
+  // Opening a shared link goes straight into that room
+  const fromLink = (): boolean => {
+    const match = location.hash.match(/^#\/room\/([A-Za-z0-9-]+)/)
+    const code = match && cleanRoomCode(match[1])
+    if (!code) return false
+    void joinRoom(code)
+    return true
+  }
+
   // The hidden motion panel · previews a card landing on a small stage
   const tune = () => {
     const deck = buildDeck()
@@ -88,5 +218,16 @@ export function startApp(root: HTMLElement): void {
     if (event.shiftKey && event.key.toLowerCase() === 'm' && !(event.target as HTMLElement).closest('input, select, textarea')) tune()
   })
 
-  home()
+  if (!fromLink()) home()
+}
+
+// One id per browser tab · lets a player who refreshes get their seat back
+function clientId(): string {
+  const key = 'rangla.client'
+  let id = sessionStorage.getItem(key)
+  if (!id) {
+    id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')
+    sessionStorage.setItem(key, id)
+  }
+  return id
 }

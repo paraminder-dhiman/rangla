@@ -4,6 +4,7 @@ import { chance } from '../engine/random'
 import type { Rules } from '../engine/rules'
 import { createGame, type GameState, type Seat } from '../engine/state'
 import { roundPoints, viewFor, type PlayerView } from '../engine/view'
+import type { TableLink } from './link'
 
 export interface MatchInfo {
   round: number
@@ -31,19 +32,27 @@ export interface HostSnapshot {
 
 export interface HostOptions {
   botSpeed?: number
+  label?: string
   onSave?: (snapshot: HostSnapshot | null) => void
+  // How long the deal animation takes for a round · bots wait this long before their first move
+  dealHold?: (players: number, handSize: number) => number
 }
 
 type Listener = (update: HostUpdate) => void
 
-// The host owns the one true game · humans, bots and (later) remote peers all act through it
-export class GameHost {
+// The host owns the one true game · humans, bots and remote players all act through it
+export class GameHost implements TableLink {
+  readonly canControl = true
+  readonly online = false
+  readonly label: string
   private state: GameState
   private readonly seats: Seat[]
   private readonly rules: Rules
   private readonly listeners = new Map<string, Listener>()
   private readonly sentSeq = new Map<string, number>()
   private readonly onSave?: (snapshot: HostSnapshot | null) => void
+  private readonly dealHold?: (players: number, handSize: number) => number
+  private holdUntil = 0
   private timers: ReturnType<typeof setTimeout>[] = []
   private deadline: number | null = null
   private roundScored = false
@@ -55,6 +64,8 @@ export class GameHost {
     this.rules = rules
     this.botSpeed = options.botSpeed ?? 1
     this.onSave = options.onSave
+    this.dealHold = options.dealHold
+    this.label = options.label ?? 'Solo game'
     if (snapshot) {
       this.match = snapshot.match
       this.state = snapshot.state
@@ -62,7 +73,30 @@ export class GameHost {
     } else {
       this.match = { round: 1, scores: Object.fromEntries(seats.map((s) => [s.id, 0])), lastRoundPoints: 0, matchWinner: null }
       this.state = createGame(seats, rules, 0)
+      this.hold()
     }
+  }
+
+  private hold(): void {
+    this.holdUntil = Date.now() + (this.dealHold?.(this.seats.length, this.rules.handSize) ?? 0)
+  }
+
+  setBotSpeed(factor: number): void {
+    this.botSpeed = factor
+  }
+
+  // A remote player who drops out can be covered by a bot, and handed back when they return
+  setBot(playerId: string, isBot: boolean): void {
+    const player = this.state.players.find((p) => p.id === playerId)
+    if (!player || player.isBot === isBot) return
+    player.isBot = isBot
+    const seat = this.seats.find((s) => s.id === playerId)
+    if (seat) seat.isBot = isBot
+    this.changed()
+  }
+
+  isBot(playerId: string): boolean {
+    return this.state.players.find((p) => p.id === playerId)?.isBot ?? false
   }
 
   static restore(snapshot: HostSnapshot, options: HostOptions = {}): GameHost {
@@ -115,6 +149,7 @@ export class GameHost {
     this.clearTimers()
     this.roundScored = false
     this.state = createGame(this.seats, this.rules, this.match.round - 1)
+    this.hold()
     for (const id of this.sentSeq.keys()) this.sentSeq.set(id, 0)
     this.changed()
   }
@@ -167,10 +202,11 @@ export class GameHost {
     if (state.winner) return
 
     const current = state.players[state.turn]
+    const held = Math.max(0, this.holdUntil - Date.now())
     if (current.isBot) {
-      this.later(thinkTime(this.rules.botLevel, this.botSpeed), () => this.botTurn(current.id))
+      this.later(held + thinkTime(this.rules.botLevel, this.botSpeed), () => this.botTurn(current.id))
     } else if (this.rules.turnTimer > 0) {
-      const ms = this.rules.turnTimer * 1000
+      const ms = this.rules.turnTimer * 1000 + held
       this.deadline = Date.now() + ms
       this.later(ms, () => this.dispatch(current.id, timeoutAction(this.state)))
     }

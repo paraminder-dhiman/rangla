@@ -193,6 +193,7 @@
 @media (min-width: 900px) and (min-height: 560px) {
   .table {
     max-width: none;
+    overflow: hidden;
     height: 100vh;
     height: 100dvh;
     min-height: 0;
@@ -264,9 +265,12 @@
     border-radius: 20px;
     background: var(--surface);
     font-size: clamp(13px, 0.85vw, 16px);
+    /* The log never pushes the page taller · it takes the space it's given and scrolls inside */
+    contain: size;
+    overflow: hidden;
   }
   .log__title { margin: 0 0 10px; font-size: inherit; font-weight: 400; color: var(--muted); }
-  .log__list { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.6em; }
+  .log__list { flex: 1; min-height: 0; list-style: none; margin: 0 -6px 0 0; padding: 0 6px 0 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; display: flex; flex-direction: column; gap: 0.6em; }
   .log__list li { color: var(--muted); line-height: 1.35; }
   .log__list li:first-child { color: var(--ink); }
 

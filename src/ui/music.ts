@@ -1,7 +1,8 @@
 // Generative background music · made live in code with the Web Audio API, so there are no files or licences.
-// Three cozy styles share one tiny sequencer: 16 steps a bar, 4 bars that loop with small random changes.
+// The Lo-fi café style runs on a tiny sequencer: 16 steps a bar, 4 bars that loop with small random changes.
+// The same instruments also play the sound effects, so the whole game shares one sound.
 
-export type GeneratedStyle = 'cafe' | 'rangla' | 'kalimba'
+export type GeneratedStyle = 'cafe'
 
 interface Style {
   bpm: number
@@ -42,66 +43,7 @@ const STYLES: Record<GeneratedStyle, Style> = {
       if (beat === 10) m.bass(t, this.bass[bar] + (maybe(0.5) ? 12 : 7), 0.45, 0.15)
       if (beat % 2 === 0 && beat > 0 && maybe(0.18)) m.bell(t, this.scale[Math.floor(Math.random() * this.scale.length)], 0.05)
     },
-  },
-
-  // Rangla · a soft tabla groove, tanpura drone and santoor-style notes with little slides between them
-  rangla: {
-    bpm: 84,
-    swing: 0.1,
-    chords: [
-      [50, 53, 57, 60, 64],
-      [48, 52, 55, 59, 62],
-      [46, 50, 53, 57, 60],
-      [48, 52, 55, 58, 62],
-    ],
-    bass: [38, 36, 34, 36],
-    scale: [62, 64, 65, 67, 69, 72, 74, 76],
-    crackle: 0.02,
-    step(m, t, beat, bar) {
-      if (beat === 0) m.keys(t, this.chords[bar], 3.6, 0.05)
-      if (beat === 0) m.tanpura(t, 45, 0.05)
-      if (beat === 4 || beat === 8) m.tanpura(t, 50, 0.04)
-      if (beat === 12) m.tanpura(t, 38, 0.05)
-      if (beat === 0 || beat === 6 || beat === 10) m.bayan(t, beat === 0 ? 0.5 : 0.32)
-      if (beat === 4 || beat === 12) m.dayan(t, 520, 0.2)
-      if (beat === 2 || beat === 8 || beat === 14) m.dayan(t, 660, 0.08)
-      if (beat === 7 && maybe(0.6)) m.dayan(t, 600, 0.1)
-      if (beat === 0) m.bass(t, this.bass[bar], 1.2, 0.18)
-      if (beat % 2 === 0 && maybe(0.28)) {
-        const note = this.scale[Math.floor(Math.random() * this.scale.length)]
-        m.pluck(t, note, 0.07, maybe(0.35))
-      }
-    },
-  },
-
-  // Kalimba · bouncy plucked arpeggios, a shaker and a gentle kick, like a sunny afternoon
-  kalimba: {
-    bpm: 96,
-    swing: 0.08,
-    chords: [
-      [48, 52, 55, 59],
-      [45, 48, 52, 55],
-      [41, 45, 48, 52],
-      [43, 47, 50, 55],
-    ],
-    bass: [36, 33, 29, 31],
-    scale: [72, 74, 76, 79, 81, 84],
-    crackle: 0,
-    step(m, t, beat, bar) {
-      const chord = this.chords[bar]
-      if (beat === 0) m.keys(t, chord, 3, 0.035)
-      if (beat % 2 === 0 && maybe(0.85)) {
-        const order = [0, 1, 2, 3, 2, 1, 3, 2]
-        const note = chord[order[(beat / 2) % order.length] % chord.length] + 24
-        m.kalimba(t, note, beat % 4 === 0 ? 0.11 : 0.08)
-      }
-      if (beat === 14 && maybe(0.4)) m.kalimba(t, this.scale[Math.floor(Math.random() * this.scale.length)], 0.06)
-      m.shaker(t, beat % 2 === 1 ? 0.03 : 0.018)
-      if (beat === 0 || beat === 8) m.kick(t, 0.32)
-      if (beat === 4 || beat === 12) m.rim(t, 0.1)
-      if (beat === 0 || beat === 8) m.bass(t, this.bass[bar], 0.6, 0.18)
-    },
-  },
+  }
 }
 
 export class Music {
@@ -115,7 +57,8 @@ export class Music {
   private next = 0
   private stepIndex = 0
 
-  constructor(ctx: AudioContext, output: AudioNode) {
+  // live = true for sound effects · the bus is open straight away instead of fading in with the music
+  constructor(ctx: AudioContext, output: AudioNode, live = false) {
     this.ctx = ctx
 
     // Everything passes through a gentle low-pass for warmth, with a soft echo for the melodic parts
@@ -125,7 +68,7 @@ export class Music {
     warmth.connect(output)
 
     this.bus = ctx.createGain()
-    this.bus.gain.value = 0
+    this.bus.gain.value = live ? 1 : 0
     this.bus.connect(warmth)
 
     const delay = ctx.createDelay(1)
@@ -200,7 +143,7 @@ export class Music {
     return osc
   }
 
-  private hiss(t: number, length: number, type: BiquadFilterType, freq: number, peak: number, q = 0.7): void {
+  hiss(t: number, length: number, type: BiquadFilterType, freq: number, peak: number, q = 0.7): void {
     const source = this.ctx.createBufferSource()
     source.buffer = this.noise
     const filter = this.ctx.createBiquadFilter()
@@ -268,71 +211,8 @@ export class Music {
     this.hiss(t, 0.035, 'highpass', 7500, peak)
   }
 
-  shaker(t: number, peak: number): void {
-    this.hiss(t, 0.06, 'bandpass', 6500, peak, 1.2)
-  }
-
   rim(t: number, peak: number): void {
     this.hiss(t, 0.03, 'bandpass', 2600, peak, 3)
-  }
-
-  pluck(t: number, note: number, peak: number, slide: boolean): void {
-    const filter = this.ctx.createBiquadFilter()
-    filter.type = 'lowpass'
-    filter.frequency.value = 3800
-    filter.connect(this.bus)
-    filter.connect(this.echo)
-    const gain = this.env(t, peak, 0.004, 1.3)
-    gain.connect(filter)
-    const main = this.osc(t, 'triangle', midi(note), 1.3, gain)
-    // A small slide up into the note, like a meend on a string
-    if (slide) {
-      main.frequency.setValueAtTime(midi(note - 1), t)
-      main.frequency.linearRampToValueAtTime(midi(note), t + 0.09)
-    }
-    const bright = this.env(t, peak * 0.35, 0.002, 0.25)
-    bright.connect(filter)
-    this.osc(t, 'sine', midi(note) * 3, 0.25, bright)
-  }
-
-  kalimba(t: number, note: number, peak: number): void {
-    const gain = this.env(t, peak, 0.003, 1.2)
-    gain.connect(this.bus)
-    gain.connect(this.echo)
-    this.osc(t, 'sine', midi(note), 1.2, gain)
-    const tine = this.env(t, peak * 0.4, 0.001, 0.07)
-    tine.connect(this.bus)
-    this.osc(t, 'sine', midi(note) * 4.07, 0.07, tine)
-  }
-
-  // The low drum of a tabla · a pitch that sinks as it rings
-  bayan(t: number, peak: number): void {
-    const gain = this.env(t, peak, 0.004, 0.55)
-    gain.connect(this.bus)
-    const osc = this.osc(t, 'sine', 95, 0.55, gain)
-    osc.frequency.setValueAtTime(100, t)
-    osc.frequency.exponentialRampToValueAtTime(66, t + 0.3)
-  }
-
-  // The high drum of a tabla · a ringing tone with a quick click
-  dayan(t: number, freq: number, peak: number): void {
-    const gain = this.env(t, peak, 0.002, 0.28)
-    gain.connect(this.bus)
-    this.osc(t, 'sine', freq, 0.28, gain)
-    const over = this.env(t, peak * 0.4, 0.002, 0.12)
-    over.connect(this.bus)
-    this.osc(t, 'sine', freq * 2.02, 0.12, over)
-    this.hiss(t, 0.02, 'bandpass', 3000, peak * 0.4, 2)
-  }
-
-  tanpura(t: number, note: number, peak: number): void {
-    const filter = this.ctx.createBiquadFilter()
-    filter.type = 'lowpass'
-    filter.frequency.value = 1400
-    filter.connect(this.bus)
-    const gain = this.env(t, peak, 0.03, 3.2)
-    gain.connect(filter)
-    this.osc(t, 'sawtooth', midi(note), 3.2, gain)
   }
 
   private startCrackle(level: number): void {

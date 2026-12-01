@@ -53,23 +53,35 @@ export function bloom(card: HTMLElement, delay = motion.bloomDelay): void {
   card.querySelectorAll<HTMLElement>('.wild-shape').forEach((piece) => piece.animate(frames(1 + (motion.bloomScale - 1) * 0.8), options))
 }
 
-// A face-down card that travels between two places, for other players' draws
-export function ghost(from: DOMRect | undefined, to: DOMRect | undefined, delay = 0): void {
+// A face-down card that travels between two places · for deals and other players' draws
+export function ghost(
+  from: DOMRect | undefined,
+  to: DOMRect | undefined,
+  delay = 0,
+  options: { endScale?: number; fade?: boolean } = {},
+): void {
   if (!from || !to || reducedMotion()) return
   const card = el(`<div class="ghost">${backHTML()}</div>`)
   card.style.left = `${from.left}px`
   card.style.top = `${from.top}px`
   card.style.width = `${from.width}px`
+  card.style.visibility = 'hidden'
   document.body.append(card)
 
   const dx = to.left + to.width / 2 - (from.left + from.width / 2)
   const dy = to.top + to.height / 2 - (from.top + from.height / 2)
+  const tilt = (Math.random() - 0.5) * motion.flyTilt
+  const fade = options.fade ?? true
   const animation = card.animate(
     [
-      { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      { transform: `translate(${dx}px, ${dy}px) scale(0.35)`, opacity: 0.2 },
+      { transform: 'translate(0, 0) scale(1) rotate(0deg)', opacity: 1, visibility: 'visible' },
+      {
+        transform: `translate(${dx}px, ${dy}px) scale(${options.endScale ?? 0.35}) rotate(${fade ? tilt : 0}deg)`,
+        opacity: fade ? 0.15 : 1,
+        visibility: 'visible',
+      },
     ],
-    { duration: motion.flyDuration, delay, easing: motion.ease, fill: 'both' },
+    { duration: motion.flyDuration, delay, easing: motion.ease, fill: 'forwards' },
   )
   animation.onfinish = () => card.remove()
 }

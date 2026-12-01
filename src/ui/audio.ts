@@ -2,17 +2,20 @@ import { Music } from './music'
 import { prefs } from './storage'
 
 // Every sound is made in code with the Web Audio API · no files, nothing to license, tiny download.
-// Music comes from music.ts, or from your own mp3 at public/audio/music.mp3 when "Your own track" is chosen.
+// Music and sound effects share the Lo-fi café instruments, so the whole game sounds like one piece.
 
-export type SoundName = 'play' | 'draw' | 'turn' | 'call' | 'catch' | 'skip' | 'win' | 'tap'
+export type SoundName = 'play' | 'draw' | 'deal' | 'turn' | 'call' | 'catch' | 'skip' | 'win' | 'tap'
+
+// Notes from the café chords (D major 9) · effects pick from these so they always sit in key with the music
+const CHORD = [62, 66, 69, 73, 76]
 
 class AudioEngine {
   private ctx: AudioContext | null = null
   private sfx: GainNode | null = null
   private music: GainNode | null = null
-  private generator: Music | null = null
-  private musicFile: HTMLAudioElement | null = null
-  private playing: string | null = null
+  private band: Music | null = null
+  private voice: Music | null = null
+  private playing = false
 
   // Browsers only allow sound after the player has tapped something
   unlock(): void {
@@ -24,7 +27,8 @@ class AudioEngine {
       this.music = this.ctx.createGain()
       this.sfx.connect(this.ctx.destination)
       this.music.connect(this.ctx.destination)
-      this.generator = new Music(this.ctx, this.music)
+      this.band = new Music(this.ctx, this.music)
+      this.voice = new Music(this.ctx, this.sfx, true)
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume()
     this.apply()
@@ -34,99 +38,61 @@ class AudioEngine {
   apply(): void {
     if (!this.ctx || !this.sfx || !this.music) return
     const s = prefs.settings
-    this.sfx.gain.value = s.sound ? s.soundVolume * 0.5 : 0
+    this.sfx.gain.value = s.sound ? s.soundVolume * 1.4 : 0
     this.music.gain.value = s.music ? s.musicVolume * 0.55 : 0
-    if (this.musicFile) this.musicFile.volume = s.music ? s.musicVolume * 0.6 : 0
 
-    if (s.music) this.startMusic(s.musicStyle)
-    else this.stopMusic()
+    if (s.music && !this.playing) {
+      this.band?.start('cafe')
+      this.playing = true
+    } else if (!s.music && this.playing) {
+      this.band?.stop()
+      this.playing = false
+    }
   }
 
   play(name: SoundName): void {
-    if (!this.ctx || !this.sfx || !prefs.settings.sound) return
-    const t = this.ctx.currentTime
+    const v = this.voice
+    if (!this.ctx || !v || !prefs.settings.sound) return
+    const t = this.ctx.currentTime + 0.01
+    const note = () => CHORD[Math.floor(Math.random() * CHORD.length)]
+
     switch (name) {
       case 'play':
-        this.noise(t, 0.09, 2200, 0.5)
-        this.tone(t + 0.02, 220, 0.12, 0.12, 'sine')
+        v.rim(t, 0.12)
+        v.hiss(t, 0.09, 'bandpass', 1400, 0.1, 0.6)
+        v.bell(t + 0.02, note() + 12, 0.05)
         break
       case 'draw':
-        this.noise(t, 0.07, 3200, 0.35)
+        v.hiss(t, 0.12, 'highpass', 3500, 0.09)
+        break
+      case 'deal':
+        v.hiss(t, 0.05, 'highpass', 4200, 0.05)
         break
       case 'turn':
-        this.tone(t, 587.33, 0.5, 0.18, 'sine')
-        this.tone(t + 0.12, 880, 0.6, 0.14, 'sine')
+        v.bell(t, 78, 0.07)
+        v.bell(t + 0.15, 85, 0.06)
         break
       case 'call':
-        this.tone(t, 659.25, 0.3, 0.16, 'triangle')
-        this.tone(t + 0.1, 987.77, 0.4, 0.12, 'triangle')
+        v.bell(t, 81, 0.06)
+        v.bell(t + 0.1, 88, 0.06)
         break
       case 'catch':
-        this.tone(t, 330, 0.25, 0.18, 'triangle')
-        this.tone(t + 0.12, 247, 0.35, 0.18, 'triangle')
+        v.bass(t, 38, 0.45, 0.28)
+        v.rim(t, 0.14)
+        v.bell(t + 0.1, 74, 0.05)
         break
       case 'skip':
-        this.tone(t, 392, 0.3, 0.12, 'sine')
-        this.tone(t + 0.14, 294, 0.4, 0.12, 'sine')
+        v.bell(t, 83, 0.05)
+        v.bell(t + 0.13, 78, 0.05)
         break
       case 'win':
-        ;[523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(t + i * 0.11, f, 0.9, 0.14, 'sine'))
+        v.keys(t, [62, 66, 69, 73, 76], 2.6, 0.14)
+        ;[86, 90, 93, 97].forEach((n, i) => v.bell(t + 0.18 + i * 0.12, n, 0.05))
         break
       case 'tap':
-        this.tone(t, 880, 0.06, 0.05, 'sine')
+        v.rim(t, 0.1)
         break
     }
-  }
-
-  private tone(at: number, freq: number, length: number, volume: number, type: OscillatorType): void {
-    const ctx = this.ctx!
-    const osc = ctx.createOscillator()
-    const gain = ctx.createGain()
-    osc.type = type
-    osc.frequency.value = freq
-    gain.gain.setValueAtTime(0, at)
-    gain.gain.linearRampToValueAtTime(volume, at + 0.015)
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + length)
-    osc.connect(gain).connect(this.sfx!)
-    osc.start(at)
-    osc.stop(at + length + 0.05)
-  }
-
-  // A soft filtered hiss · sounds like a card sliding on felt
-  private noise(at: number, length: number, cutoff: number, volume: number): void {
-    const ctx = this.ctx!
-    const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * length), ctx.sampleRate)
-    const data = buffer.getChannelData(0)
-    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length)
-    const source = ctx.createBufferSource()
-    const filter = ctx.createBiquadFilter()
-    const gain = ctx.createGain()
-    source.buffer = buffer
-    filter.type = 'lowpass'
-    filter.frequency.value = cutoff
-    gain.gain.value = volume
-    source.connect(filter).connect(gain).connect(this.sfx!)
-    source.start(at)
-  }
-
-  private startMusic(style: string): void {
-    if (this.playing === style) return
-    this.stopMusic()
-    this.playing = style
-
-    if (style === 'track') {
-      this.musicFile ??= Object.assign(new Audio(`${import.meta.env.BASE_URL}audio/music.mp3`), { loop: true })
-      this.musicFile.volume = prefs.settings.musicVolume * 0.6
-      void this.musicFile.play().catch(() => undefined)
-      return
-    }
-    this.generator?.start(style as 'cafe' | 'rangla' | 'kalimba')
-  }
-
-  private stopMusic(): void {
-    this.playing = null
-    this.generator?.stop()
-    this.musicFile?.pause()
   }
 }
 

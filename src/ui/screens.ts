@@ -16,6 +16,7 @@ const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 export interface HomeActions {
   solo: () => void
   resume: (() => void) | null
+  friends: () => void
   settings: () => void
   tune: () => void
 }
@@ -45,8 +46,7 @@ export function homeScreen(actions: HomeActions): Screen {
         </label>
         ${actions.resume ? '<button class="btn btn--primary" data-act="resume">Continue last game</button>' : ''}
         <button class="btn ${actions.resume ? '' : 'btn--primary'}" data-act="solo">${actions.resume ? 'New solo game' : 'Play solo'}</button>
-        <button class="btn" data-act="friends" aria-describedby="friends-note">Play with friends</button>
-        <p class="home__note" id="friends-note">Room codes arrive in the next build</p>
+        <button class="btn" data-act="friends">Play with friends</button>
       </div>
     </main>
   `)
@@ -72,7 +72,10 @@ export function homeScreen(actions: HomeActions): Screen {
       actions.resume()
     }
     if (act === 'settings') actions.settings()
-    if (act === 'friends') $(root, '.home__note').classList.add('is-visible')
+    if (act === 'friends') {
+      keepName()
+      actions.friends()
+    }
     if (act === 'name') {
       nameTaps++
       if (tapTimer) clearTimeout(tapTimer)
@@ -138,6 +141,39 @@ export function soloSetupScreen(actions: { back: () => void; start: () => void }
         ], rule('botLevel'))}
       </section>
 
+      ${rulesHTML(r)}
+
+      <div class="setup__start">
+        <button class="btn btn--primary" data-act="start">Start game</button>
+      </div>
+    </main>
+  `)
+
+  const bots = $(root, '[data-bots]')
+
+  root.addEventListener('click', (event) => {
+    const act = (event.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act
+    if (act === 'back') actions.back()
+    if (act === 'less' || act === 'more') {
+      prefs.botCount = Math.min(9, Math.max(1, prefs.botCount + (act === 'more' ? 1 : -1)))
+      bots.textContent = String(prefs.botCount)
+      savePrefs()
+    }
+    if (act === 'start') {
+      savePrefs()
+      actions.start()
+    }
+  })
+
+  bindRules(root, prefs.rules, () => savePrefs())
+
+  return { root }
+}
+
+// The house rules list · shared by the solo setup and the room lobby
+export function rulesHTML(r: Rules): string {
+  const rule = (key: keyof Rules) => String(r[key])
+  return `
       <h2 class="group__title">House rules</h2>
       <section class="group">
         ${select('data-rule', 'handSize', 'Starting hand', [5, 6, 7, 8, 9, 10].map((n) => ({ value: String(n), label: `${n} cards` })), rule('handSize'))}
@@ -164,44 +200,25 @@ export function soloSetupScreen(actions: { back: () => void; start: () => void }
         ${select('data-rule', 'targetScore', 'Target score', ['100', '250', '500', '1000'].map((v) => ({ value: v, label: `${v} points` })), rule('targetScore'))}
       </section>
 
-      <div class="setup__start">
-        <button class="btn btn--primary" data-act="start">Start game</button>
-      </div>
-    </main>
-  `)
+`
+}
 
-  const bots = $(root, '[data-bots]')
-  const target = root.querySelector<HTMLElement>('[data-rule="targetScore"]')!.closest<HTMLElement>('.rule')!
-  const syncTarget = () => target.classList.toggle('is-hidden', prefs.rules.mode !== 'points')
-  syncTarget()
-
-  root.addEventListener('click', (event) => {
-    const act = (event.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act
-    if (act === 'back') actions.back()
-    if (act === 'less' || act === 'more') {
-      prefs.botCount = Math.min(9, Math.max(1, prefs.botCount + (act === 'more' ? 1 : -1)))
-      bots.textContent = String(prefs.botCount)
-      savePrefs()
-    }
-    if (act === 'start') {
-      savePrefs()
-      actions.start()
-    }
-  })
-
+// Keeps a rules object in step with the controls, and hides the target score unless playing to a score
+export function bindRules(root: HTMLElement, rules: Rules, onChange: () => void): void {
+  const target = root.querySelector<HTMLElement>('[data-rule="targetScore"]')?.closest<HTMLElement>('.rule')
+  const sync = () => target?.classList.toggle('is-hidden', rules.mode !== 'points')
+  sync()
   root.addEventListener('change', (event) => {
     const input = event.target as HTMLInputElement | HTMLSelectElement
     const key = input.dataset.rule
     if (!key) return
-    const rules = prefs.rules as unknown as Record<string, unknown>
-    if (input instanceof HTMLInputElement && input.type === 'checkbox') rules[key] = input.checked
-    else if (['handSize', 'turnTimer', 'targetScore'].includes(key)) rules[key] = Number(input.value)
-    else rules[key] = input.value
-    syncTarget()
-    savePrefs()
+    const record = rules as unknown as Record<string, unknown>
+    if (input instanceof HTMLInputElement && input.type === 'checkbox') record[key] = input.checked
+    else if (['handSize', 'turnTimer', 'targetScore'].includes(key)) record[key] = Number(input.value)
+    else record[key] = input.value
+    sync()
+    onChange()
   })
-
-  return { root }
 }
 
 // The settings list · used as its own screen from home, and as a sheet during a game
@@ -217,6 +234,10 @@ export function settingsPanel(): HTMLElement {
           { value: 'dark', label: 'Dark' },
         ], s.theme)}
         ${toggle('data-setting', 'animations', 'Animations', 'Cards fly, land and bloom', s.animations)}
+        ${select('data-setting', 'dealAnimation', 'Dealing', [
+          { value: 'everyone', label: 'Deal to everyone' },
+          { value: 'me', label: 'Deal to me only' },
+        ], s.dealAnimation, 'How cards are dealt at the start of a round')}
         ${select('data-setting', 'handSort', 'Sort my hand', [
           { value: 'colour', label: 'By colour' },
           { value: 'number', label: 'By number' },
@@ -227,13 +248,7 @@ export function settingsPanel(): HTMLElement {
       <section class="group">
         ${toggle('data-setting', 'sound', 'Sound effects', '', s.sound)}
         ${slider('soundVolume', 'Effects volume', s.soundVolume)}
-        ${toggle('data-setting', 'music', 'Music', '', s.music)}
-        ${select('data-setting', 'musicStyle', 'Music style', [
-          { value: 'cafe', label: 'Lo-fi café' },
-          { value: 'rangla', label: 'Rangla · tabla and santoor' },
-          { value: 'kalimba', label: 'Kalimba afternoon' },
-          { value: 'track', label: 'Your own track' },
-        ], s.musicStyle)}
+        ${toggle('data-setting', 'music', 'Music', 'Lo-fi café', s.music)}
         ${slider('musicVolume', 'Music volume', s.musicVolume)}
       </section>
 
@@ -284,4 +299,4 @@ export function settingsScreen(actions: { back: () => void }): Screen {
   return { root }
 }
 
-export { GEAR }
+export { BACK, GEAR, select, toggle }

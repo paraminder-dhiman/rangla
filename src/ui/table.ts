@@ -2,12 +2,14 @@ import { cardLabel, COLOURS, isWild, type Card, type Colour } from '../engine/ca
 import type { Action } from '../engine/moves'
 import type { GameEvent } from '../engine/state'
 import type { PlayerView } from '../engine/view'
-import type { GameHost, HostUpdate, MatchInfo } from '../game/host'
+import type { HostUpdate, MatchInfo } from '../game/host'
+import type { TableLink } from '../game/link'
 import { banner, burst, dimSeat, flyFrom, ghost, land, pulse, shake } from './anim'
+import { motion } from './motion'
 import { audio } from './audio'
 import { avatarHTML } from './avatar'
 import { backHTML, cardHTML, COLOUR_NAME, SHAPE, shapeHTML } from './cards'
-import { $, el, esc } from './dom'
+import { $, el, esc, reducedMotion } from './dom'
 import { GEAR, settingsPanel, type Screen } from './screens'
 import { prefs, savePrefs } from './storage'
 
@@ -35,7 +37,9 @@ export class TableScreen implements Screen {
   private resultsTimer: ReturnType<typeof setTimeout> | null = null
   private toastTimer: ReturnType<typeof setTimeout> | null = null
   private picking = false
-  private readonly host: GameHost
+  private dealing = false
+  private stopNotices: (() => void) | null = null
+  private readonly link: TableLink
   private readonly me: string
   private readonly onLeave: () => void
   private readonly onResize = () => this.layoutHand()
@@ -44,8 +48,8 @@ export class TableScreen implements Screen {
     if (!document.hidden) document.title = TITLE
   }
 
-  constructor(host: GameHost, me: string, onLeave: () => void) {
-    this.host = host
+  constructor(link: TableLink, me: string, onLeave: () => void) {
+    this.link = link
     this.me = me
     this.onLeave = onLeave
     this.root = el(`
@@ -82,11 +86,13 @@ export class TableScreen implements Screen {
     window.addEventListener('resize', this.onResize)
     window.addEventListener('keydown', this.onKey)
     document.addEventListener('visibilitychange', this.onVisible)
-    this.disconnect = host.connect(me, (update) => this.update(update))
+    this.stopNotices = link.onNotice?.((text) => this.toast(text)) ?? null
+    this.disconnect = link.connect(me, (update) => this.update(update))
   }
 
   dispose(): void {
     this.disconnect()
+    this.stopNotices?.()
     window.removeEventListener('resize', this.onResize)
     window.removeEventListener('keydown', this.onKey)
     document.removeEventListener('visibilitychange', this.onVisible)
@@ -111,7 +117,9 @@ export class TableScreen implements Screen {
 
     this.render()
 
-    if (update.fresh || events.some((e) => e.type === 'start')) requestAnimationFrame(() => requestAnimationFrame(() => this.deal()))
+    // Deal at the start of a round · a game picked up halfway through just appears
+    const starting = events.some((e) => e.type === 'start') || (update.fresh && update.view.seq <= 1)
+    if (starting) requestAnimationFrame(() => requestAnimationFrame(() => this.deal()))
     else this.animate(events, before)
 
     this.turnAlert(update.view)
@@ -135,7 +143,9 @@ export class TableScreen implements Screen {
     const others = [...view.players.slice(meIndex + 1), ...view.players.slice(0, meIndex)]
 
     $(this.root, '[data-meta]').textContent =
-      view.rules.mode === 'points' && this.match ? `Round ${this.match.round} · to ${view.rules.targetScore}` : 'Solo game'
+      view.rules.mode === 'points' && this.match
+        ? `${this.link.label} · round ${this.match.round} · to ${view.rules.targetScore}`
+        : this.link.label
 
     // Seats sit on an arc from your left, over the top, to your right · the order play moves in
     const seats = $(this.root, '[data-seats]')
@@ -259,6 +269,9 @@ export class TableScreen implements Screen {
     audio.unlock()
     const target = event.target as HTMLElement
     if (this.picking || !this.view) return
+    const quickAct = target.closest<HTMLElement>('[data-act="leave"], [data-act="settings"]')?.dataset.act
+    if (quickAct) return this.act(quickAct)
+    if (this.dealing) return
 
     const cardButton = target.closest<HTMLElement>('[data-card]')
     if (cardButton && cardButton.closest('[data-hand]')) return void this.tapCard(Number(cardButton.dataset.card), cardButton)
@@ -299,7 +312,7 @@ export class TableScreen implements Screen {
 
   // PC shortcuts · 1–9 and 0 play cards, D draws, Space passes, L calls last card, C challenges
   private keyboard(event: KeyboardEvent): void {
-    if (!this.view || this.picking || event.ctrlKey || event.metaKey || event.altKey) return
+    if (!this.view || this.picking || this.dealing || event.ctrlKey || event.metaKey || event.altKey) return
     if ((event.target as HTMLElement).closest('input, select, textarea')) return
     const key = event.key.toLowerCase()
 
@@ -341,7 +354,7 @@ export class TableScreen implements Screen {
   }
 
   private send(action: Action): void {
-    const result = this.host.dispatch(this.me, action)
+    const result = this.link.dispatch(this.me, action)
     if (!result.ok) this.toast(result.reason)
   }
 
@@ -365,9 +378,14 @@ export class TableScreen implements Screen {
   }
 
   private confirmLeave(): void {
+    const note = !this.link.online
+      ? 'You can continue it later from the home screen.'
+      : this.link.canControl
+        ? 'This ends the room for everyone.'
+        : 'You can rejoin with the same code while the game is still on.'
     void this.overlay<string>(
       'Leave this game?',
-      `<p class="overlay__text">You can continue it later from the home screen.</p>
+      `<p class="overlay__text">${note}</p>
        <div class="overlay__row"><button class="btn btn--primary" data-value="leave">Leave</button></div>`,
     ).then((value) => {
       if (value === 'leave') this.onLeave()
@@ -388,7 +406,7 @@ export class TableScreen implements Screen {
     const close = () => {
       this.picking = false
       sheet.remove()
-      this.host.botSpeed = speedFactor()
+      this.link.setBotSpeed?.(speedFactor())
       this.render()
     }
     sheet.addEventListener('click', (event) => {
@@ -453,9 +471,11 @@ export class TableScreen implements Screen {
           .join('')}</ol>`
       : ''
 
-    const next = points && !matchOver
+    let next = points && !matchOver
       ? '<button class="btn btn--primary" data-result="next">Next round</button>'
       : '<button class="btn btn--primary" data-result="again">Play again</button>'
+    if (this.link.toLobby) next += '<button class="btn" data-result="lobby">Back to the lobby</button>'
+    if (!this.link.canControl) next = '<p class="waiting">Waiting for the host</p>'
 
     const sheet = el(`
       <div class="overlay overlay--results" role="dialog" aria-modal="true" aria-label="${esc(title)}">
@@ -463,14 +483,15 @@ export class TableScreen implements Screen {
           <h2 class="sheet__title sheet__title--big">${esc(title)}</h2>
           ${scores}
           ${next}
-          <button class="btn btn--ghost" data-result="home">Home</button>
+          <button class="btn btn--ghost" data-result="home">${this.link.online ? 'Leave room' : 'Home'}</button>
         </div>
       </div>`)
 
     sheet.addEventListener('click', (event) => {
       const choice = (event.target as HTMLElement).closest<HTMLElement>('[data-result]')?.dataset.result
-      if (choice === 'next') this.host.nextRound()
-      if (choice === 'again') this.host.newMatch()
+      if (choice === 'next') this.link.nextRound()
+      if (choice === 'again') this.link.newMatch()
+      if (choice === 'lobby') this.link.toLobby?.()
       if (choice === 'home') this.onLeave()
     })
     this.root.append(sheet)
@@ -501,9 +522,46 @@ export class TableScreen implements Screen {
     return { cards, seats, draw: this.root.querySelector('.pile--draw .card')?.getBoundingClientRect() }
   }
 
+  // Cards leave the pile face down, one at a time around the table · yours turn over as they land
   private deal(): void {
+    const view = this.view
     const from = this.root.querySelector('.pile--draw .card')?.getBoundingClientRect()
-    this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]').forEach((b, i) => flyFrom(b, from, i * 70))
+    if (!view || !from || reducedMotion()) return
+
+    const everyone = prefs.settings.dealAnimation === 'everyone'
+    const step = everyone ? DEAL_STEP_EVERYONE : DEAL_STEP_ME
+    const mine = [...this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]')]
+    const meIndex = view.players.findIndex((p) => p.id === this.me)
+    const order = [...view.players.slice(meIndex + 1), ...view.players.slice(0, meIndex + 1)]
+    const rounds = Math.max(mine.length, ...view.players.map((p) => p.count))
+
+    this.dealing = true
+    for (const button of mine) button.style.opacity = '0'
+
+    let delay = 0
+    for (let round = 0; round < rounds; round++) {
+      for (const player of order) {
+        if (player.id === this.me) {
+          const button = mine[round]
+          if (!button) continue
+          const to = button.getBoundingClientRect()
+          ghost(from, to, delay, { endScale: to.width / from.width, fade: false })
+          setTimeout(() => {
+            button.style.opacity = ''
+            button.animate([{ transform: `${getComputedStyle(button).transform === 'none' ? '' : getComputedStyle(button).transform} rotateY(90deg)` }, {}], { duration: 220, easing: motion.ease })
+          }, delay + motion.flyDuration)
+        } else {
+          if (!everyone || round >= player.count) continue
+          ghost(from, this.root.querySelector(`[data-seat="${player.id}"] .seat__avatar`)?.getBoundingClientRect(), delay)
+        }
+        setTimeout(() => audio.play('deal'), delay)
+        delay += step
+      }
+    }
+    setTimeout(() => {
+      this.dealing = false
+      for (const button of mine) button.style.opacity = ''
+    }, delay + motion.flyDuration + 80)
   }
 
   private seatEl(id: string): HTMLElement | null {
@@ -653,6 +711,17 @@ export class TableScreen implements Screen {
     if (this.toastTimer) clearTimeout(this.toastTimer)
     this.toastTimer = setTimeout(() => toast.classList.remove('is-shown'), 2400)
   }
+}
+
+const DEAL_STEP_EVERYONE = 45
+const DEAL_STEP_ME = 90
+
+// How long a deal takes · the host waits this long before bots start, so nobody moves mid-deal
+export function dealDuration(players: number, handSize: number): number {
+  if (!prefs.settings.animations) return 0
+  const cards = prefs.settings.dealAnimation === 'everyone' ? players * handSize : handSize
+  const step = prefs.settings.dealAnimation === 'everyone' ? DEAL_STEP_EVERYONE : DEAL_STEP_ME
+  return cards * step + motion.flyDuration + 300
 }
 
 export function speedFactor(): number {
