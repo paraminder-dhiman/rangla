@@ -6,6 +6,7 @@ export interface Player {
     id: string
     name: string
     hand: Card[]
+    calledLast: boolean
 }
 
 export interface GameState {
@@ -16,6 +17,8 @@ export interface GameState {
     turn: number
     direction: 1 | -1
     winner: string | null
+    rules: Rules
+    catchable: string | null
 }
 
 export function createGame(
@@ -23,7 +26,7 @@ export function createGame(
     rules: Rules = DEFAULT_RULES,
 ): GameState {
     const drawPile = shuffle(buildDeck())
-    const players: Player[] = seats.map((seat) => ({ ...seat, hand: [] }))
+    const players: Player[] = seats.map((seat) => ({ ...seat, hand: [], calledLast: false }))
 
     for (let round = 0; round < rules.handSize; round++) {
         for (const player of players) {
@@ -45,5 +48,7 @@ export function createGame(
         turn: 0,
         direction: 1,
         winner: null,
+        rules,
+        catchable: null
     }
 }
