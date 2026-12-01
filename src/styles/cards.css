@@ -111,3 +111,13 @@
   letter-spacing: 0.08em;
   line-height: 1;
 }
+
+/* Wild corner index · option C: a smaller marigold in the corner, with the index tucked under it */
+.card--wild .wild-shape--marigold { width: 3em; height: 3em; left: -1.5em; top: -1.5em; }
+.card__index--wild { top: 1.85em; color: var(--cream); gap: 0.3em; }
+.wild-mark { display: grid; grid-template-columns: 0.55em 0.55em; gap: 0.14em; }
+.wild-mark i { display: block; width: 0.55em; height: 0.55em; }
+.wild-mark i:nth-child(1) { background: var(--marigold); border-radius: 50%; }
+.wild-mark i:nth-child(2) { background: var(--rani); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.wild-mark i:nth-child(3) { background: var(--teal); }
+.wild-mark i:nth-child(4) { background: var(--indigo); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
