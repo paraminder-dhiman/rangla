@@ -10,6 +10,7 @@ import { audio } from './audio'
 import { pickAvatars } from './avatar'
 import { cardHTML } from './cards'
 import { openMotionPanel } from './motion'
+import { registerServiceWorker, setupBackButton, shareBase } from './native'
 import { homeScreen, settingsScreen, soloSetupScreen, type Screen } from './screens'
 import { clearSavedGame, loadSavedGame, prefs, saveGame } from './storage'
 import { friendsScreen, LobbyScreen, roomLink } from './rooms'
@@ -21,6 +22,8 @@ const BOT_NAMES = ['Aarav', 'Meera', 'Kabir', 'Zoya', 'Dev', 'Isha', 'Neel', 'Ta
 // Swaps one screen for the next and tidies up after the old one
 export function startApp(root: HTMLElement): void {
   applyTheme()
+  void setupBackButton(root)
+  void registerServiceWorker()
   let current: Screen | null = null
   let host: GameHost | null = null
   let room: RoomHost | null = null
@@ -99,8 +102,6 @@ export function startApp(root: HTMLElement): void {
   }
 
   // ─── Rooms ───────────────────────────────────────────────────
-
-  const shareBase = () => (location.protocol.startsWith('http') ? location.href : 'https://paraminder-dhiman.github.io/rangla/')
 
   const friends = (prefill = '') => show(friendsScreen({ back: home, create: createRoom, join: joinRoom }, prefill))
 

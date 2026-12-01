@@ -324,3 +324,5 @@
 
 .lobby .setup__start .btn { width: 100%; }
 .lobby .group:empty, .lobby .setup__start:empty, .lobby [hidden] { display: none; }
+.about { margin: 8px 0 24px; text-align: center; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.about a { color: inherit; }

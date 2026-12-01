@@ -1,0 +1,48 @@
+# Builds an unsigned iPhone app on a Mac in the cloud · no Mac needed at home
+# Sideloadly (on Windows) signs it with your Apple ID and installs it on your iPhone
+# Find it under Actions → iPhone → the latest run → Artifacts
+name: iPhone
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: Build the app
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            MARKETING_VERSION=$(node -p "require('./package.json').version") \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+      - name: Pack it as an .ipa
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qr Rangla-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rangla-iphone-${{ github.run_number }}
+          path: Rangla-unsigned.ipa
+          retention-days: 30

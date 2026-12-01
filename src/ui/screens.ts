@@ -255,7 +255,7 @@ export function settingsPanel(): HTMLElement {
           { value: 'normal', label: 'Normal' },
           { value: 'fast', label: 'Fast' },
         ], s.botSpeed)}
-        ${toggle('data-setting', 'turnAlert', 'Turn alert', 'A soft chime when it becomes your turn', s.turnAlert)}
+        ${toggle('data-setting', 'turnAlert', 'Turn alert', 'A soft note when it becomes your turn', s.turnAlert)}
       </section>
     </div>`)
 
@@ -288,7 +288,10 @@ export function settingsScreen(actions: { back: () => void }): Screen {
         <h1 class="bar__title">Settings</h1>
       </header>
     </main>`)
-  root.append(settingsPanel())
+  root.append(
+    settingsPanel(),
+    el(`<p class="about">Rangla ${__APP_VERSION__} · open source, no ads, no tracking<br /><a href="https://github.com/paraminder-dhiman/rangla" target="_blank" rel="noopener">Source code on GitHub</a></p>`),
+  )
   root.addEventListener('click', (event) => {
     if ((event.target as HTMLElement).closest('[data-act="back"]')) actions.back()
   })

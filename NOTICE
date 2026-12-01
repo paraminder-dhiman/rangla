@@ -1,0 +1,13 @@
+Rangla
+Copyright 2026 Paraminder Dhiman
+
+This product includes software developed by Paraminder Dhiman and contributors,
+licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The names "Rangla" and the Rangla logo are not covered by that licence. See TRADEMARKS.md.
+
+Third-party components:
+· IBM Plex Sans · Copyright IBM Corp. · SIL Open Font License 1.1 · https://github.com/IBM/plex
+· Trystero · MIT License · https://github.com/dmotz/trystero
+· Capacitor · MIT License · https://github.com/ionic-team/capacitor
+· Workbox · MIT License · https://github.com/GoogleChrome/workbox
