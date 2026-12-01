@@ -1,0 +1,159 @@
+/* The game table · seats at the top, piles in the middle, your hand at the bottom */
+
+.table {
+  padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
+  gap: 8px;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.table__top { display: flex; align-items: center; justify-content: space-between; }
+.table__meta { font-size: 13px; color: var(--muted); padding-right: 8px; }
+
+/* Other players */
+.seats { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.seat {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px 0 4px;
+  border-radius: 18px;
+  border: 1.5px solid transparent;
+  background: var(--cream);
+  font-size: 13px;
+  transition: border-color var(--dur) var(--ease);
+}
+.seat.is-turn { border-color: var(--ink); }
+.seat.is-catchable { background: #FBE3EC; border-color: var(--rani); color: #9A1F48; }
+.seat__avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--card);
+  color: var(--cream);
+  font-size: 12px;
+  font-weight: 600;
+}
+.seat__count { font-weight: 600; }
+.seat__badge {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--marigold);
+  font-size: 11px;
+  font-weight: 600;
+}
+.seat__catch { font-weight: 600; text-transform: none; }
+
+.stamp {
+  position: absolute;
+  inset: -6px;
+  display: grid;
+  place-items: center;
+  border-radius: 22px;
+  background: rgba(214, 51, 108, 0.92);
+  color: #fff;
+  pointer-events: none;
+}
+.stamp svg { width: 22px; height: 22px; }
+
+/* Draw pile and discard pile */
+.centre { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+.piles { display: flex; align-items: center; gap: 28px; }
+.pile { position: relative; --card-w: 100px; padding: 0; border: none; background: none; }
+.pile--draw .card { transition: transform var(--dur) var(--ease); }
+.pile--draw.is-live .card { box-shadow: 0 0 0 3px var(--table), 0 0 0 5px var(--ink); }
+.pile__count {
+  position: absolute;
+  right: -8px;
+  bottom: -8px;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--cream);
+  font-size: 12px;
+  display: grid;
+  place-items: center;
+}
+.pile--discard { width: 100px; height: 140px; }
+.pile__card { position: absolute; inset: 0; }
+.pile__card .card { box-shadow: 0 0 0 2px var(--table); }
+
+.status {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  min-height: 24px;
+  text-align: center;
+}
+.status .glyph { width: 11px; height: 11px; }
+.status__colour { font-weight: 600; }
+.colour-marigold { color: #9A6100; }
+.colour-rani { color: #B0244F; }
+.colour-teal { color: #0B6A60; }
+.colour-indigo { color: #3B3F9E; }
+.status__sep { color: var(--muted); }
+.status__pending { padding: 2px 8px; border-radius: 10px; background: var(--rani); color: #fff; font-size: 12px; font-weight: 600; }
+.status__dir { display: inline-grid; width: 18px; height: 18px; color: var(--muted); margin-left: 4px; }
+.status__dir svg { width: 18px; height: 18px; }
+.status__dir.is-reversed svg { transform: scaleX(-1); }
+
+.toast {
+  margin: 0;
+  min-height: 20px;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+.toast.is-shown { opacity: 1; transform: none; }
+
+/* You */
+.me { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; border-radius: 20px; }
+.me__head { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 4px; font-size: 13px; }
+.me__name { font-weight: 600; color: var(--muted); }
+.me__name.is-turn { color: var(--ink); }
+.me__warn { color: var(--rani); font-size: 12px; }
+
+.timer { flex: 1; height: 4px; border-radius: 2px; background: #DDD5C7; overflow: hidden; }
+.timer span { display: block; height: 100%; background: var(--ink); transform-origin: left; animation: timer-run linear forwards; }
+@keyframes timer-run { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+.hand {
+  --overlap: -40px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  height: 136px;
+  padding-top: 22px;
+}
+.hand__card {
+  position: relative;
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 10px;
+  transition: transform var(--dur-fast) var(--ease);
+}
+.hand__card + .hand__card { margin-left: var(--overlap); }
+.hand__card .card { box-shadow: 0 0 0 2px var(--table); }
+.hand__card.is-playable { transform: translateY(-18px); }
+
+.actions { display: flex; gap: 10px; }
+.actions .btn { flex: 1; }
+
+/* Animation helpers that live outside the table */
+.ghost { position: fixed; z-index: 30; pointer-events: none; }
+.ghost .card { --w: 100%; width: 100%; height: auto; aspect-ratio: 5 / 7; font-size: 8px; }
+.confetti { position: fixed; z-index: 30; width: 12px; height: 12px; margin: -6px 0 0 -6px; pointer-events: none; }

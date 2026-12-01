@@ -1,0 +1,98 @@
+/* Rangla cards · the final E + C design. Every size is in em, so one font-size scales the whole card */
+
+.card {
+  --w: var(--card-w);
+  position: relative;
+  flex: none;
+  width: var(--w);
+  height: calc(var(--w) * 1.4);
+  --u: calc(var(--w) / 7.5);
+  font-size: var(--u);
+  border-radius: 0.875em;
+  background: var(--card);
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.card--marigold { --fill: var(--marigold); --inkc: var(--marigold-ink); }
+.card--rani { --fill: var(--rani); --inkc: var(--rani-ink); }
+.card--teal { --fill: var(--teal); --inkc: var(--teal-ink); }
+.card--indigo { --fill: var(--indigo); --inkc: var(--indigo-ink); }
+
+/* The big cropped shape in the top-right corner */
+.card__shape {
+  position: absolute;
+  background: var(--fill);
+  transform-origin: 70% 30%;
+}
+.card__shape.shape-circle { width: 8.125em; height: 8.125em; right: -2.875em; top: -2.5em; }
+.card__shape.shape-triangle { width: 7.5em; height: 6.625em; right: -2.25em; top: -1.5em; }
+.card__shape.shape-square { width: 6.25em; height: 6.25em; right: -2.125em; top: -2.125em; }
+.card__shape.shape-diamond { width: 8.125em; height: 8.125em; right: -3.125em; top: -3.125em; }
+
+/* Shape outlines, shared by cards, glyphs and confetti */
+.shape-circle { border-radius: 50%; }
+.shape-triangle { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.shape-diamond { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+
+/* Corner index · value or icon over a small colour shape */
+.card__index {
+  position: absolute;
+  left: 0.625em;
+  top: 0.5625em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25em;
+  color: var(--inkc);
+  font-size: 1em;
+}
+.card__index-value { font-size: 1.125em; }
+.card__index svg { width: 1.125em; height: 1.125em; }
+.card__glyph { display: block; width: 0.625em; height: 0.625em; background: var(--inkc); }
+
+/* The big number or icon, bottom-left */
+.card__big {
+  position: absolute;
+  left: calc(var(--u) * 0.55);
+  bottom: calc(var(--u) * 0.05);
+  color: var(--inkc);
+  font-size: 5.25em;
+  letter-spacing: -0.02em;
+}
+.card__big--small { font-size: 3.375em; bottom: calc(var(--u) * 0.45); }
+.card__icon {
+  position: absolute;
+  left: 0.375em;
+  bottom: 0.625em;
+  width: 3.125em;
+  height: 3.125em;
+  color: var(--inkc);
+}
+
+/* Wild cards · the four shapes cropped into the corners */
+.card--wild .wild-shape { position: absolute; }
+.wild-shape--marigold { width: 4.75em; height: 4.75em; left: -1.875em; top: -1.875em; border-radius: 50%; background: var(--marigold); }
+.wild-shape--rani { width: 5em; height: 4.375em; right: -1.5em; top: -1.25em; background: var(--rani); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.wild-shape--teal { width: 4.375em; height: 4.375em; left: -1.75em; bottom: -1.75em; background: var(--teal); }
+.wild-shape--indigo { width: 5em; height: 5em; right: -1.875em; bottom: -1.875em; background: var(--indigo); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.card__wild-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cream);
+  font-size: 2.5em;
+}
+
+/* Card back · two cropped Rs, the same either way up */
+.card--back .back-r {
+  position: absolute;
+  color: var(--card-ghost);
+  font-size: 10.625em;
+  line-height: 1;
+}
+.back-r--a { right: -0.12em; bottom: -0.34em; }
+.back-r--b { left: -0.12em; top: -0.34em; transform: rotate(180deg); }
