@@ -1,11 +1,13 @@
 import './styles/tokens.css'
 import './styles/base.css'
-import { buildDeck } from './engine/cards'
-import { shuffle } from './engine/random'
+import { createGame } from './engine/state'
 
-const deck = buildDeck()
-console.log('Cards in deck:', deck.length)
+const game = createGame([
+  { id: 'p1', name: 'Inder' },
+  { id: 'p2', name: 'Bot 1' },
+  { id: 'p3', name: 'Bot 2' },
+])
 
-const shuffled = shuffle(deck)
-console.log('Shuffled top 5:', shuffled.slice(0, 5))
-console.log('Still', shuffled.length, '· original untouched:', deck[0].id === 0)
+console.log('Hands:', game.players.map((p) => `${p.name}: ${p.hand.length}`))
+console.log('Starting card:', game.discardPile[0], '· colour:', game.currentColour)
+console.log('Draw pile:', game.drawPile.length)
