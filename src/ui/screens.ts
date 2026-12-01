@@ -1,30 +1,50 @@
 import type { Rules } from '../engine/rules'
+import { audio } from './audio'
+import { avatarHTML } from './avatar'
 import { $, el, esc } from './dom'
-import { savePrefs, type Prefs } from './storage'
+import { prefs, savePrefs, type Settings } from './storage'
+import { applyTheme } from './theme'
 
 export interface Screen {
   root: HTMLElement
   dispose?: () => void
 }
 
-export function homeScreen(prefs: Prefs, actions: { solo: () => void }): Screen {
+const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'
+const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>'
+
+export interface HomeActions {
+  solo: () => void
+  resume: (() => void) | null
+  settings: () => void
+  tune: () => void
+}
+
+export function homeScreen(actions: HomeActions): Screen {
   const root = el(`
     <main class="screen home">
+      <header class="home__top">
+        <button class="icon-btn" data-act="settings" aria-label="Settings">${GEAR}</button>
+      </header>
       <div class="home__brand">
         <div class="home__mark" aria-hidden="true">
           <span class="glyph glyph--marigold shape-circle"></span><span class="glyph glyph--rani shape-triangle"></span>
           <span class="glyph glyph--indigo shape-diamond"></span><span class="glyph glyph--teal shape-square"></span>
         </div>
-        <h1 class="home__name">rangla</h1>
+        <h1 class="home__name" data-act="name">rangla</h1>
         <p class="home__tag">A colourful card game for friends</p>
       </div>
 
       <div class="home__form">
         <label class="field">
           <span class="field__label">Your name</span>
-          <input class="field__input" name="name" maxlength="16" autocomplete="nickname" value="${esc(prefs.name)}" />
+          <span class="field__row">
+            ${avatarHTML(prefs.avatar)}
+            <input class="field__input" name="name" maxlength="16" autocomplete="nickname" value="${esc(prefs.name)}" />
+          </span>
         </label>
-        <button class="btn btn--primary" data-act="solo">Play solo</button>
+        ${actions.resume ? '<button class="btn btn--primary" data-act="resume">Continue last game</button>' : ''}
+        <button class="btn ${actions.resume ? '' : 'btn--primary'}" data-act="solo">${actions.resume ? 'New solo game' : 'Play solo'}</button>
         <button class="btn" data-act="friends" aria-describedby="friends-note">Play with friends</button>
         <p class="home__note" id="friends-note">Room codes arrive in the next build</p>
       </div>
@@ -32,19 +52,36 @@ export function homeScreen(prefs: Prefs, actions: { solo: () => void }): Screen 
   `)
 
   const input = root.querySelector('input')!
-  input.addEventListener('change', () => {
+  const keepName = () => {
     prefs.name = input.value.trim().slice(0, 16) || 'You'
-    savePrefs(prefs)
-  })
+    savePrefs()
+  }
+  input.addEventListener('change', keepName)
+
+  let nameTaps = 0
+  let tapTimer: ReturnType<typeof setTimeout> | null = null
 
   root.addEventListener('click', (event) => {
     const act = (event.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act
     if (act === 'solo') {
-      prefs.name = input.value.trim().slice(0, 16) || 'You'
-      savePrefs(prefs)
+      keepName()
       actions.solo()
     }
+    if (act === 'resume' && actions.resume) {
+      keepName()
+      actions.resume()
+    }
+    if (act === 'settings') actions.settings()
     if (act === 'friends') $(root, '.home__note').classList.add('is-visible')
+    if (act === 'name') {
+      nameTaps++
+      if (tapTimer) clearTimeout(tapTimer)
+      tapTimer = setTimeout(() => (nameTaps = 0), 1200)
+      if (nameTaps >= 5) {
+        nameTaps = 0
+        actions.tune()
+      }
+    }
   })
 
   return { root }
@@ -55,28 +92,33 @@ interface Option {
   label: string
 }
 
-const toggle = (key: keyof Rules, label: string, hint: string, rules: Rules) => `
+const toggle = (attr: string, key: string, label: string, hint: string, checked: boolean) => `
   <label class="rule">
-    <span class="rule__text"><span class="rule__label">${label}</span><span class="rule__hint">${hint}</span></span>
-    <input type="checkbox" class="switch" data-rule="${key}" ${rules[key] ? 'checked' : ''} />
+    <span class="rule__text"><span class="rule__label">${label}</span>${hint ? `<span class="rule__hint">${hint}</span>` : ''}</span>
+    <input type="checkbox" class="switch" ${attr}="${key}" ${checked ? 'checked' : ''} />
   </label>`
 
-const select = (key: keyof Rules, label: string, options: Option[], rules: Rules) => `
+const select = (attr: string, key: string, label: string, options: Option[], value: string, hint = '') => `
   <label class="rule">
-    <span class="rule__text"><span class="rule__label">${label}</span></span>
-    <select class="select" data-rule="${key}">
-      ${options.map((o) => `<option value="${o.value}" ${String(rules[key]) === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
+    <span class="rule__text"><span class="rule__label">${label}</span>${hint ? `<span class="rule__hint">${hint}</span>` : ''}</span>
+    <select class="select" ${attr}="${key}">
+      ${options.map((o) => `<option value="${o.value}" ${value === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
     </select>
   </label>`
 
-export function soloSetupScreen(prefs: Prefs, actions: { back: () => void; start: () => void }): Screen {
+const slider = (key: string, label: string, value: number) => `
+  <label class="rule rule--slider">
+    <span class="rule__label">${label}</span>
+    <input type="range" class="range" min="0" max="1" step="0.05" value="${value}" data-setting="${key}" />
+  </label>`
+
+export function soloSetupScreen(actions: { back: () => void; start: () => void }): Screen {
   const r = prefs.rules
+  const rule = (key: keyof Rules) => String(r[key])
   const root = el(`
     <main class="screen setup">
       <header class="bar">
-        <button class="icon-btn" data-act="back" aria-label="Back">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
-        </button>
+        <button class="icon-btn" data-act="back" aria-label="Back">${BACK}</button>
         <h1 class="bar__title">Solo game</h1>
       </header>
 
@@ -89,37 +131,37 @@ export function soloSetupScreen(prefs: Prefs, actions: { back: () => void; start
             <button class="stepper__btn" data-act="more" aria-label="More bots">+</button>
           </div>
         </div>
-        ${select('botLevel', 'Bot skill', [
+        ${select('data-rule', 'botLevel', 'Bot skill', [
           { value: 'easy', label: 'Easy' },
           { value: 'medium', label: 'Medium' },
           { value: 'hard', label: 'Hard' },
-        ], r)}
+        ], rule('botLevel'))}
       </section>
 
       <h2 class="group__title">House rules</h2>
       <section class="group">
-        ${select('handSize', 'Starting hand', [5, 6, 7, 8, 9, 10].map((n) => ({ value: String(n), label: `${n} cards` })), r)}
-        ${select('stacking', 'Stacking', [
+        ${select('data-rule', 'handSize', 'Starting hand', [5, 6, 7, 8, 9, 10].map((n) => ({ value: String(n), label: `${n} cards` })), rule('handSize'))}
+        ${select('data-rule', 'stacking', 'Stacking', [
           { value: 'off', label: 'Off' },
           { value: 'same', label: '+2 on +2, +4 on +4' },
           { value: 'mixed', label: 'Mix +2 and +4' },
-        ], r)}
-        ${toggle('lastCardPenalty', 'Last card call', 'Forget to call and you draw 2', r)}
-        ${toggle('playAfterDraw', 'Play what you draw', 'If the drawn card fits, play it straight away', r)}
-        ${toggle('drawUntilPlayable', 'Draw until you can play', 'Keep drawing instead of drawing one', r)}
-        ${toggle('sevenZero', '7 swaps · 0 passes', '7 swaps hands with a player, 0 passes every hand on', r)}
-        ${toggle('jumpIn', 'Jump-in', 'Play an identical card out of turn', r)}
-        ${toggle('wild4Challenge', 'Challenge a +4', 'Call a bluff when someone could have matched the colour', r)}
-        ${select('turnTimer', 'Turn timer', [
+        ], rule('stacking'))}
+        ${toggle('data-rule', 'lastCardPenalty', 'Last card call', 'Forget to call and you draw 2', r.lastCardPenalty)}
+        ${toggle('data-rule', 'playAfterDraw', 'Play what you draw', 'If the drawn card fits, play it straight away', r.playAfterDraw)}
+        ${toggle('data-rule', 'drawUntilPlayable', 'Draw until you can play', 'Keep drawing instead of drawing one', r.drawUntilPlayable)}
+        ${toggle('data-rule', 'sevenZero', '7 swaps · 0 passes', '7 swaps hands with a player, 0 passes every hand on', r.sevenZero)}
+        ${toggle('data-rule', 'jumpIn', 'Jump-in', 'Play an identical card out of turn', r.jumpIn)}
+        ${toggle('data-rule', 'wild4Challenge', 'Challenge a +4', 'Call a bluff when someone could have matched the colour', r.wild4Challenge)}
+        ${select('data-rule', 'turnTimer', 'Turn timer', [
           { value: '0', label: 'Off' },
           { value: '15', label: '15 seconds' },
           { value: '30', label: '30 seconds' },
-        ], r)}
-        ${select('mode', 'Game length', [
+        ], rule('turnTimer'))}
+        ${select('data-rule', 'mode', 'Game length', [
           { value: 'round', label: 'Single round' },
           { value: 'points', label: 'Play to a score' },
-        ], r)}
-        ${select('targetScore', 'Target score', ['100', '250', '500', '1000'].map((v) => ({ value: v, label: `${v} points` })), r)}
+        ], rule('mode'))}
+        ${select('data-rule', 'targetScore', 'Target score', ['100', '250', '500', '1000'].map((v) => ({ value: v, label: `${v} points` })), rule('targetScore'))}
       </section>
 
       <div class="setup__start">
@@ -139,25 +181,107 @@ export function soloSetupScreen(prefs: Prefs, actions: { back: () => void; start
     if (act === 'less' || act === 'more') {
       prefs.botCount = Math.min(9, Math.max(1, prefs.botCount + (act === 'more' ? 1 : -1)))
       bots.textContent = String(prefs.botCount)
-      savePrefs(prefs)
+      savePrefs()
     }
     if (act === 'start') {
-      savePrefs(prefs)
+      savePrefs()
       actions.start()
     }
   })
 
   root.addEventListener('change', (event) => {
     const input = event.target as HTMLInputElement | HTMLSelectElement
-    const key = input.dataset.rule as keyof Rules | undefined
+    const key = input.dataset.rule
     if (!key) return
     const rules = prefs.rules as unknown as Record<string, unknown>
     if (input instanceof HTMLInputElement && input.type === 'checkbox') rules[key] = input.checked
     else if (['handSize', 'turnTimer', 'targetScore'].includes(key)) rules[key] = Number(input.value)
     else rules[key] = input.value
     syncTarget()
-    savePrefs(prefs)
+    savePrefs()
   })
 
   return { root }
 }
+
+// The settings list · used as its own screen from home, and as a sheet during a game
+export function settingsPanel(): HTMLElement {
+  const s = prefs.settings
+  const panel = el(`
+    <div class="settings">
+      <h2 class="group__title">Look</h2>
+      <section class="group">
+        ${select('data-setting', 'theme', 'Theme', [
+          { value: 'system', label: 'Match device' },
+          { value: 'light', label: 'Light' },
+          { value: 'dark', label: 'Dark' },
+        ], s.theme)}
+        ${toggle('data-setting', 'animations', 'Animations', 'Cards fly, land and bloom', s.animations)}
+        ${select('data-setting', 'handSort', 'Sort my hand', [
+          { value: 'colour', label: 'By colour' },
+          { value: 'number', label: 'By number' },
+        ], s.handSort)}
+      </section>
+
+      <h2 class="group__title">Sound</h2>
+      <section class="group">
+        ${toggle('data-setting', 'sound', 'Sound effects', '', s.sound)}
+        ${slider('soundVolume', 'Effects volume', s.soundVolume)}
+        ${toggle('data-setting', 'music', 'Music', '', s.music)}
+        ${select('data-setting', 'musicStyle', 'Music style', [
+          { value: 'cafe', label: 'Lo-fi café' },
+          { value: 'rangla', label: 'Rangla · tabla and santoor' },
+          { value: 'kalimba', label: 'Kalimba afternoon' },
+          { value: 'track', label: 'Your own track' },
+        ], s.musicStyle)}
+        ${slider('musicVolume', 'Music volume', s.musicVolume)}
+      </section>
+
+      <h2 class="group__title">Play</h2>
+      <section class="group">
+        ${select('data-setting', 'botSpeed', 'Bot speed', [
+          { value: 'relaxed', label: 'Relaxed' },
+          { value: 'normal', label: 'Normal' },
+          { value: 'fast', label: 'Fast' },
+        ], s.botSpeed)}
+        ${toggle('data-setting', 'turnAlert', 'Turn alert', 'A soft chime when it becomes your turn', s.turnAlert)}
+      </section>
+    </div>`)
+
+  const update = (event: Event) => {
+    const input = event.target as HTMLInputElement | HTMLSelectElement
+    const key = input.dataset.setting as keyof Settings | undefined
+    if (!key) return
+    const settings = prefs.settings as unknown as Record<string, unknown>
+    if (input instanceof HTMLInputElement && input.type === 'checkbox') settings[key] = input.checked
+    else if (input instanceof HTMLInputElement && input.type === 'range') settings[key] = Number(input.value)
+    else settings[key] = input.value
+    savePrefs()
+    applyTheme()
+    audio.unlock()
+    audio.apply()
+    if (key === 'soundVolume') audio.play('tap')
+  }
+  panel.addEventListener('change', update)
+  panel.addEventListener('input', (event) => {
+    if ((event.target as HTMLInputElement).type === 'range') update(event)
+  })
+  return panel
+}
+
+export function settingsScreen(actions: { back: () => void }): Screen {
+  const root = el(`
+    <main class="screen setup">
+      <header class="bar">
+        <button class="icon-btn" data-act="back" aria-label="Back">${BACK}</button>
+        <h1 class="bar__title">Settings</h1>
+      </header>
+    </main>`)
+  root.append(settingsPanel())
+  root.addEventListener('click', (event) => {
+    if ((event.target as HTMLElement).closest('[data-act="back"]')) actions.back()
+  })
+  return { root }
+}
+
+export { GEAR }

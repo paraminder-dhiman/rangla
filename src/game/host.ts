@@ -19,6 +19,21 @@ export interface HostUpdate {
   fresh: boolean
 }
 
+// Everything needed to pick a game back up later
+export interface HostSnapshot {
+  version: 1
+  seats: Seat[]
+  rules: Rules
+  match: MatchInfo
+  state: GameState
+  savedAt: number
+}
+
+export interface HostOptions {
+  botSpeed?: number
+  onSave?: (snapshot: HostSnapshot | null) => void
+}
+
 type Listener = (update: HostUpdate) => void
 
 // The host owns the one true game · humans, bots and (later) remote peers all act through it
@@ -28,16 +43,34 @@ export class GameHost {
   private readonly rules: Rules
   private readonly listeners = new Map<string, Listener>()
   private readonly sentSeq = new Map<string, number>()
+  private readonly onSave?: (snapshot: HostSnapshot | null) => void
   private timers: ReturnType<typeof setTimeout>[] = []
   private deadline: number | null = null
   private roundScored = false
+  botSpeed: number
   match: MatchInfo
 
-  constructor(seats: Seat[], rules: Rules) {
+  constructor(seats: Seat[], rules: Rules, options: HostOptions = {}, snapshot?: HostSnapshot) {
     this.seats = seats
     this.rules = rules
-    this.match = { round: 1, scores: Object.fromEntries(seats.map((s) => [s.id, 0])), lastRoundPoints: 0, matchWinner: null }
-    this.state = createGame(seats, rules, 0)
+    this.botSpeed = options.botSpeed ?? 1
+    this.onSave = options.onSave
+    if (snapshot) {
+      this.match = snapshot.match
+      this.state = snapshot.state
+      this.roundScored = snapshot.state.winner !== null
+    } else {
+      this.match = { round: 1, scores: Object.fromEntries(seats.map((s) => [s.id, 0])), lastRoundPoints: 0, matchWinner: null }
+      this.state = createGame(seats, rules, 0)
+    }
+  }
+
+  static restore(snapshot: HostSnapshot, options: HostOptions = {}): GameHost {
+    return new GameHost(snapshot.seats, snapshot.rules, options, snapshot)
+  }
+
+  get finished(): boolean {
+    return this.match.matchWinner !== null
   }
 
   connect(playerId: string, listener: Listener): () => void {
@@ -90,6 +123,20 @@ export class GameHost {
     if (this.state.winner && !this.roundScored) this.scoreRound()
     this.schedule()
     for (const id of this.listeners.keys()) this.send(id, false)
+    this.save()
+  }
+
+  private save(): void {
+    if (!this.onSave) return
+    if (this.match.matchWinner) return this.onSave(null)
+    this.onSave({
+      version: 1,
+      seats: this.seats,
+      rules: this.rules,
+      match: this.match,
+      state: { ...this.state, log: this.state.log.slice(-20) },
+      savedAt: Date.now(),
+    })
   }
 
   private send(playerId: string, fresh: boolean): void {
@@ -121,7 +168,7 @@ export class GameHost {
 
     const current = state.players[state.turn]
     if (current.isBot) {
-      this.later(thinkTime(this.rules.botLevel), () => this.botTurn(current.id))
+      this.later(thinkTime(this.rules.botLevel, this.botSpeed), () => this.botTurn(current.id))
     } else if (this.rules.turnTimer > 0) {
       const ms = this.rules.turnTimer * 1000
       this.deadline = Date.now() + ms
@@ -132,7 +179,7 @@ export class GameHost {
       const caught = state.catchable
       for (const bot of state.players) {
         if (!bot.isBot || bot.id === caught || !chance(catchChance(this.rules.botLevel))) continue
-        this.later(700 + Math.random() * 1200, () => this.dispatch(bot.id, { type: 'catch' }))
+        this.later((900 + Math.random() * 1400) * this.botSpeed, () => this.dispatch(bot.id, { type: 'catch' }))
       }
     }
   }
@@ -149,10 +196,10 @@ export class GameHost {
       applyAction(state, botId, { type: 'callLast' })
     }
 
-    let result = applyAction(state, botId, action)
+    const result = applyAction(state, botId, action)
     if (!result.ok) {
       console.warn('Bot move rejected:', result.reason, action)
-      result = applyAction(state, botId, timeoutAction(state))
+      applyAction(state, botId, timeoutAction(state))
     }
     this.changed()
   }

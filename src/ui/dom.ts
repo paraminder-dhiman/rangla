@@ -1,3 +1,5 @@
+import { prefs } from './storage'
+
 // Small helpers so screens can be written as HTML templates
 
 export function el<T extends HTMLElement = HTMLElement>(html: string): T {
@@ -14,4 +16,6 @@ export function $(root: ParentNode, selector: string): HTMLElement {
   return root.querySelector(selector) as HTMLElement
 }
 
-export const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+// Animations are off when the player turns them off in Settings, or asks the device for less motion
+export const reducedMotion = (): boolean =>
+  !prefs.settings.animations || window.matchMedia('(prefers-reduced-motion: reduce)').matches

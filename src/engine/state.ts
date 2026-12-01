@@ -5,6 +5,7 @@ import { DEFAULT_RULES, deckCopiesFor, type Rules } from './rules'
 export interface Player {
   id: string
   name: string
+  avatar: string
   isBot: boolean
   hand: Card[]
   calledLast: boolean
@@ -13,6 +14,7 @@ export interface Player {
 export interface Seat {
   id: string
   name: string
+  avatar?: string
   isBot?: boolean
 }
 
@@ -74,6 +76,7 @@ export function createGame(seats: Seat[], rules: Rules = DEFAULT_RULES, firstTur
   const players: Player[] = seats.map((seat) => ({
     id: seat.id,
     name: seat.name,
+    avatar: seat.avatar ?? '',
     isBot: seat.isBot ?? false,
     hand: [],
     calledLast: false,

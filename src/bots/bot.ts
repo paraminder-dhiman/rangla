@@ -96,9 +96,10 @@ export function catchChance(level: BotLevel): number {
   return level === 'easy' ? 0.25 : level === 'medium' ? 0.55 : 0.85
 }
 
-export function thinkTime(level: BotLevel): number {
+// speed scales every pause · 1 is normal, above 1 is more relaxed, below 1 is faster
+export function thinkTime(level: BotLevel, speed = 1): number {
   const base = level === 'easy' ? 1100 : level === 'medium' ? 900 : 750
-  return base + Math.random() * 500
+  return (base + Math.random() * 500) * speed
 }
 
 function countColours(hand: Card[]): Record<Colour, number> {

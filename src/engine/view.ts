@@ -6,6 +6,7 @@ import type { GameEvent, GameState } from './state'
 export interface PlayerSummary {
   id: string
   name: string
+  avatar: string
   isBot: boolean
   count: number
   calledLast: boolean
@@ -45,6 +46,7 @@ export function viewFor(state: GameState, playerId: string, sinceSeq = 0): Playe
     players: state.players.map((p) => ({
       id: p.id,
       name: p.name,
+      avatar: p.avatar,
       isBot: p.isBot,
       count: p.hand.length,
       calledLast: p.calledLast,

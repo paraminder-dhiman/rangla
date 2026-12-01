@@ -1,23 +1,27 @@
-import { COLOURS, isWild, type Card, type Colour } from '../engine/cards'
+import { cardLabel, COLOURS, isWild, type Card, type Colour } from '../engine/cards'
 import type { Action } from '../engine/moves'
 import type { GameEvent } from '../engine/state'
 import type { PlayerView } from '../engine/view'
 import type { GameHost, HostUpdate, MatchInfo } from '../game/host'
-import { bloom, burst, flyFrom, ghost, pulse, shake, stamp } from './anim'
-import { backHTML, cardHTML, cardName, COLOUR_NAME, SHAPE, shapeHTML } from './cards'
+import { banner, burst, dimSeat, flyFrom, ghost, land, pulse, shake } from './anim'
+import { audio } from './audio'
+import { avatarHTML } from './avatar'
+import { backHTML, cardHTML, COLOUR_NAME, SHAPE, shapeHTML } from './cards'
 import { $, el, esc } from './dom'
-import type { Screen } from './screens'
+import { GEAR, settingsPanel, type Screen } from './screens'
+import { prefs, savePrefs } from './storage'
 
-const ICON_SKIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>'
 const ICON_DIRECTION = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/></svg>'
-const ORDER: Record<string, number> = { marigold: 0, rani: 1, teal: 2, indigo: 3 }
+const ICON_SORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M4 12h7M4 17h4M17 5v14M14 16l3 3 3-3"/></svg>'
+const ICON_CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+const COLOUR_ORDER: Record<string, number> = { marigold: 0, rani: 1, teal: 2, indigo: 3 }
 const KIND_ORDER: Record<Card['kind'], number> = { number: 0, skip: 1, reverse: 2, draw2: 3, wild: 4, wild4: 5 }
+const TITLE = 'Rangla'
 
 interface Snapshot {
   cards: Map<number, DOMRect>
   seats: Map<string, DOMRect>
   draw?: DOMRect
-  discard?: DOMRect
 }
 
 export class TableScreen implements Screen {
@@ -25,6 +29,8 @@ export class TableScreen implements Screen {
   private view: PlayerView | null = null
   private match: MatchInfo | null = null
   private deadline: number | null = null
+  private log: string[] = []
+  private lastTurn: string | null = null
   private disconnect: () => void
   private resultsTimer: ReturnType<typeof setTimeout> | null = null
   private toastTimer: ReturnType<typeof setTimeout> | null = null
@@ -33,6 +39,10 @@ export class TableScreen implements Screen {
   private readonly me: string
   private readonly onLeave: () => void
   private readonly onResize = () => this.layoutHand()
+  private readonly onKey = (event: KeyboardEvent) => this.keyboard(event)
+  private readonly onVisible = () => {
+    if (!document.hidden) document.title = TITLE
+  }
 
   constructor(host: GameHost, me: string, onLeave: () => void) {
     this.host = host
@@ -41,20 +51,25 @@ export class TableScreen implements Screen {
     this.root = el(`
       <main class="screen table">
         <header class="table__top">
-          <button class="icon-btn" data-act="leave" aria-label="Leave game">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-          </button>
+          <button class="icon-btn" data-act="leave" aria-label="Leave game">${ICON_CLOSE}</button>
           <span class="table__meta" data-meta></span>
+          <button class="icon-btn" data-act="settings" aria-label="Settings">${GEAR}</button>
         </header>
-        <section class="seats" data-seats></section>
-        <section class="centre">
-          <div class="piles">
-            <button class="pile pile--draw" data-act="draw" aria-label="Draw a card"></button>
-            <div class="pile pile--discard" data-discard></div>
-          </div>
-          <p class="status" data-status></p>
-          <p class="toast" data-toast aria-live="polite"></p>
-        </section>
+        <div class="arena" data-arena>
+          <section class="seats" data-seats></section>
+          <section class="centre">
+            <div class="piles">
+              <button class="pile pile--draw" data-act="draw" aria-label="Draw a card"></button>
+              <div class="pile pile--discard" data-discard></div>
+            </div>
+            <p class="status" data-status></p>
+            <p class="toast" data-toast aria-live="polite"></p>
+          </section>
+        </div>
+        <aside class="log" aria-label="Recent moves">
+          <h2 class="log__title">Recent moves</h2>
+          <ol class="log__list" data-log></ol>
+        </aside>
         <section class="me" data-me>
           <div class="me__head" data-me-head></div>
           <div class="hand" data-hand></div>
@@ -65,12 +80,17 @@ export class TableScreen implements Screen {
 
     this.root.addEventListener('click', (event) => this.onClick(event))
     window.addEventListener('resize', this.onResize)
+    window.addEventListener('keydown', this.onKey)
+    document.addEventListener('visibilitychange', this.onVisible)
     this.disconnect = host.connect(me, (update) => this.update(update))
   }
 
   dispose(): void {
     this.disconnect()
     window.removeEventListener('resize', this.onResize)
+    window.removeEventListener('keydown', this.onKey)
+    document.removeEventListener('visibilitychange', this.onVisible)
+    document.title = TITLE
     if (this.resultsTimer) clearTimeout(this.resultsTimer)
     if (this.toastTimer) clearTimeout(this.toastTimer)
   }
@@ -80,15 +100,25 @@ export class TableScreen implements Screen {
     this.view = update.view
     this.match = update.match
     this.deadline = update.deadline
-    this.render()
 
     const events = update.view.events
+    if (events.some((e) => e.type === 'start')) this.log = []
+    for (const event of events) {
+      const line = this.describe(event)
+      if (line) this.log.unshift(line)
+    }
+    this.log = this.log.slice(0, 40)
+
+    this.render()
+
     if (update.fresh || events.some((e) => e.type === 'start')) requestAnimationFrame(() => requestAnimationFrame(() => this.deal()))
     else this.animate(events, before)
 
+    this.turnAlert(update.view)
+
     this.root.querySelector('.overlay--results')?.remove()
     if (this.resultsTimer) clearTimeout(this.resultsTimer)
-    if (update.view.winner) this.resultsTimer = setTimeout(() => this.showResults(), 1300)
+    if (update.view.winner) this.resultsTimer = setTimeout(() => this.showResults(), 1400)
   }
 
   private name(id: string): string {
@@ -105,20 +135,29 @@ export class TableScreen implements Screen {
     const others = [...view.players.slice(meIndex + 1), ...view.players.slice(0, meIndex)]
 
     $(this.root, '[data-meta]').textContent =
-      view.rules.mode === 'points' && this.match
-        ? `Round ${this.match.round} · to ${view.rules.targetScore}`
-        : 'Solo game'
+      view.rules.mode === 'points' && this.match ? `Round ${this.match.round} · to ${view.rules.targetScore}` : 'Solo game'
 
-    $(this.root, '[data-seats]').innerHTML = others
-      .map((p) => {
+    // Seats sit on an arc from your left, over the top, to your right · the order play moves in
+    const seats = $(this.root, '[data-seats]')
+    seats.classList.toggle('seats--crowded', others.length >= 6)
+    seats.innerHTML = others
+      .map((p, i) => {
+        // Evenly spaced across the width, lifted onto an arc so the middle seats sit highest
+        const x = others.length === 1 ? 50 : 7 + (86 * i) / (others.length - 1)
+        const y = 62 - 52 * Math.sqrt(Math.max(0, 1 - ((x - 50) / 48) ** 2))
         const isTurn = p.id === view.turn && !view.winner
         const catchable = view.catchable === p.id
+        const fan = Array.from({ length: Math.min(p.count, 8) }, () => '<i></i>').join('')
         return `
         <button class="seat ${isTurn ? 'is-turn' : ''} ${catchable ? 'is-catchable' : ''}" data-seat="${p.id}"
+          style="--x: ${x.toFixed(1)}%; --y: ${y.toFixed(1)}%"
           aria-label="${esc(p.name)} · ${p.count} cards${catchable ? ' · tap to catch' : ''}">
-          <span class="seat__avatar">${esc(p.name.slice(0, 1).toUpperCase())}</span>
-          <span class="seat__name">${esc(p.name)}</span>
-          <span class="seat__count">${p.count}</span>
+          <span class="seat__avatar">${avatarHTML(p.avatar)}</span>
+          <span class="seat__info">
+            <span class="seat__name">${esc(p.name)}</span>
+            <span class="seat__count">${p.count}</span>
+          </span>
+          <span class="seat__fan" aria-hidden="true">${fan}</span>
           ${p.calledLast && p.count === 1 ? '<span class="seat__badge">Last card</span>' : ''}
           ${catchable ? '<span class="seat__catch">Catch</span>' : ''}
         </button>`
@@ -141,22 +180,27 @@ export class TableScreen implements Screen {
 
     const me = view.players[meIndex]
     $(this.root, '[data-me-head]').innerHTML = `
+      <span class="me__avatar">${avatarHTML(me.avatar)}</span>
       <span class="me__name ${myTurn ? 'is-turn' : ''}">${esc(me.name)}</span>
       ${me.calledLast && me.count === 1 ? '<span class="seat__badge">Last card</span>' : ''}
       ${view.catchable === this.me ? '<span class="me__warn">Call it before someone catches you</span>' : ''}
-      ${myTurn && this.deadline ? `<span class="timer"><span style="animation-duration: ${Math.max(0, this.deadline - Date.now())}ms"></span></span>` : ''}
+      ${myTurn && this.deadline ? `<span class="timer"><span style="animation-duration: ${Math.max(0, this.deadline - Date.now())}ms"></span></span>` : '<span class="me__spacer"></span>'}
+      <button class="icon-btn icon-btn--small" data-act="sort" aria-label="Sort by ${prefs.settings.handSort === 'colour' ? 'number' : 'colour'}" title="Sort by ${prefs.settings.handSort === 'colour' ? 'number' : 'colour'}">${ICON_SORT}</button>
     `
 
-    const hand = [...view.hand].sort(sortCards)
+    const hand = [...view.hand].sort(prefs.settings.handSort === 'number' ? sortByNumber : sortByColour)
     $(this.root, '[data-hand]').innerHTML = hand
-      .map((card) => {
+      .map((card, i) => {
         const playable = view.playable.includes(card.id)
-        return `<button class="hand__card ${playable ? 'is-playable' : ''}" data-card="${card.id}" aria-label="${cardName(card)}${playable ? ' · playable' : ''}">${cardHTML(card)}</button>`
+        const key = i < 9 ? String(i + 1) : i === 9 ? '0' : ''
+        return `<button class="hand__card ${playable ? 'is-playable' : ''}" data-card="${card.id}" aria-label="${cardLabel(card)}${playable ? ' · playable' : ''}" ${key ? `aria-keyshortcuts="${key}"` : ''}>${cardHTML(card)}${key ? `<span class="hand__key">${key}</span>` : ''}</button>`
       })
       .join('')
     this.layoutHand()
 
     $(this.root, '[data-actions]').innerHTML = this.actionsHTML(view, myTurn)
+
+    $(this.root, '[data-log]').innerHTML = this.log.map((line) => `<li>${esc(line)}</li>`).join('')
   }
 
   private statusHTML(view: PlayerView, myTurn: boolean): string {
@@ -177,13 +221,18 @@ export class TableScreen implements Screen {
 
   private actionsHTML(view: PlayerView, myTurn: boolean): string {
     const me = view.players.find((p) => p.id === this.me)!
-    let main = `<button class="btn" data-act="draw" ${myTurn ? '' : 'aria-disabled="true"'}>Draw</button>`
-    if (myTurn && view.drawnCardId !== null) main = '<button class="btn" data-act="pass">Pass</button>'
-    else if (myTurn && view.pendingDraw > 0) main = `<button class="btn" data-act="draw">Draw ${view.pendingDraw}</button>`
+    let main = `<button class="btn" data-act="draw" aria-keyshortcuts="D" ${myTurn ? '' : 'aria-disabled="true"'}>Draw</button>`
+    if (myTurn && view.drawnCardId !== null) main = '<button class="btn" data-act="pass" aria-keyshortcuts="Space">Pass</button>'
+    else if (myTurn && view.pendingDraw > 0) main = `<button class="btn" data-act="draw" aria-keyshortcuts="D">Draw ${view.pendingDraw}</button>`
 
     const canCall = !view.winner && me.count <= 2 && !me.calledLast && view.rules.lastCardPenalty
-    const call = `<button class="btn btn--primary" data-act="last" ${canCall ? '' : 'aria-disabled="true"'}>Last card</button>`
-    const challenge = view.canChallenge ? '<button class="btn btn--accent" data-act="challenge">Challenge</button>' : ''
+    // The reminder glows when you're about to go down to one card, and glows harder if you already did
+    const remind =
+      canCall && ((myTurn && me.count === 2 && view.playable.length > 0) || view.catchable === this.me)
+        ? view.catchable === this.me ? 'is-urgent' : 'is-reminding'
+        : ''
+    const call = `<button class="btn btn--primary ${remind}" data-act="last" aria-keyshortcuts="L" ${canCall ? '' : 'aria-disabled="true"'}>Last card</button>`
+    const challenge = view.canChallenge ? '<button class="btn btn--accent" data-act="challenge" aria-keyshortcuts="C">Challenge</button>' : ''
     return `${main}${challenge}${call}`
   }
 
@@ -197,14 +246,17 @@ export class TableScreen implements Screen {
       requestAnimationFrame(() => this.layoutHand())
       return
     }
-    const cardWidth = parseFloat(getComputedStyle(this.root).getPropertyValue('--card-w')) || 80
-    const step = count > 1 ? Math.max(12, Math.min(cardWidth * 0.62, (width - cardWidth) / (count - 1))) : cardWidth
-    hand.style.setProperty('--overlap', `${Math.min(0, step - cardWidth - 4)}px`)
+    const first = hand.querySelector<HTMLElement>('.card')
+    const cardWidth = first?.offsetWidth || 80
+    const wide = window.matchMedia('(min-width: 900px) and (min-height: 560px)').matches
+    const step = count > 1 ? Math.max(12, Math.min(cardWidth * (wide ? 0.82 : 0.7), (width - cardWidth) / (count - 1))) : cardWidth
+    hand.style.setProperty('--overlap', `${Math.min(0, step - cardWidth)}px`)
   }
 
   // ─── Input ────────────────────────────────────────────────────
 
   private onClick(event: Event): void {
+    audio.unlock()
     const target = event.target as HTMLElement
     if (this.picking || !this.view) return
 
@@ -220,8 +272,11 @@ export class TableScreen implements Screen {
     const act = target.closest<HTMLElement>('[data-act]')
     if (!act) return
     if (act.getAttribute('aria-disabled') === 'true') return void shake(act)
+    this.act(act.dataset.act ?? '')
+  }
 
-    switch (act.dataset.act) {
+  private act(name: string): void {
+    switch (name) {
       case 'draw':
         return void this.send({ type: 'draw' })
       case 'pass':
@@ -232,7 +287,37 @@ export class TableScreen implements Screen {
         return void this.send({ type: 'challenge' })
       case 'leave':
         return void this.confirmLeave()
+      case 'settings':
+        return void this.openSettings()
+      case 'sort':
+        prefs.settings.handSort = prefs.settings.handSort === 'colour' ? 'number' : 'colour'
+        savePrefs()
+        this.render()
+        return
     }
+  }
+
+  // PC shortcuts · 1–9 and 0 play cards, D draws, Space passes, L calls last card, C challenges
+  private keyboard(event: KeyboardEvent): void {
+    if (!this.view || this.picking || event.ctrlKey || event.metaKey || event.altKey) return
+    if ((event.target as HTMLElement).closest('input, select, textarea')) return
+    const key = event.key.toLowerCase()
+
+    if (/^[0-9]$/.test(key)) {
+      const index = key === '0' ? 9 : Number(key) - 1
+      const button = this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]')[index]
+      if (button) void this.tapCard(Number(button.dataset.card), button)
+      return
+    }
+
+    const map: Record<string, string> = { d: 'draw', ' ': 'pass', l: 'last', c: 'challenge' }
+    const name = map[key]
+    if (!name) return
+    event.preventDefault()
+    if (name === 'pass' && this.view.drawnCardId === null) return
+    if (name === 'draw' && this.view.drawnCardId !== null) return
+    audio.unlock()
+    this.act(name)
   }
 
   private async tapCard(cardId: number, button: HTMLElement): Promise<void> {
@@ -264,7 +349,7 @@ export class TableScreen implements Screen {
     return this.overlay<Colour>(
       'Pick a colour',
       `<div class="colours">${COLOURS.map(
-        (c) => `<button class="colour-pick colour-pick--${c}" data-value="${c}"><span class="glyph glyph--${c} shape-${SHAPE[c]}"></span>${COLOUR_NAME[c]}</button>`,
+        (c, i) => `<button class="colour-pick" data-value="${c}" aria-keyshortcuts="${i + 1}"><span class="glyph glyph--${c} shape-${SHAPE[c]}"></span>${COLOUR_NAME[c]}</button>`,
       ).join('')}</div>`,
     )
   }
@@ -274,7 +359,7 @@ export class TableScreen implements Screen {
     return this.overlay<string>(
       'Swap hands with',
       `<div class="choices">${others
-        .map((p) => `<button class="choice" data-value="${p.id}"><span>${esc(p.name)}</span><span class="choice__meta">${p.count} cards</span></button>`)
+        .map((p) => `<button class="choice" data-value="${p.id}"><span class="choice__who">${avatarHTML(p.avatar)}${esc(p.name)}</span><span class="choice__meta">${p.count} cards</span></button>`)
         .join('')}</div>`,
     )
   }
@@ -282,11 +367,34 @@ export class TableScreen implements Screen {
   private confirmLeave(): void {
     void this.overlay<string>(
       'Leave this game?',
-      `<p class="overlay__text">This game won't be saved.</p>
+      `<p class="overlay__text">You can continue it later from the home screen.</p>
        <div class="overlay__row"><button class="btn btn--primary" data-value="leave">Leave</button></div>`,
     ).then((value) => {
       if (value === 'leave') this.onLeave()
     })
+  }
+
+  private openSettings(): void {
+    this.picking = true
+    const sheet = el(`
+      <div class="overlay" role="dialog" aria-modal="true" aria-label="Settings">
+        <div class="sheet sheet--tall">
+          <h2 class="sheet__title">Settings</h2>
+          <button class="btn btn--ghost" data-close>Done</button>
+        </div>
+      </div>`)
+    const panel = settingsPanel()
+    sheet.querySelector('.sheet__title')!.after(panel)
+    const close = () => {
+      this.picking = false
+      sheet.remove()
+      this.host.botSpeed = speedFactor()
+      this.render()
+    }
+    sheet.addEventListener('click', (event) => {
+      if (event.target === sheet || (event.target as HTMLElement).closest('[data-close]')) close()
+    })
+    this.root.append(sheet)
   }
 
   // A sheet that resolves with the chosen value, or null if dismissed
@@ -303,12 +411,27 @@ export class TableScreen implements Screen {
     this.root.append(sheet)
 
     return new Promise((resolve) => {
+      const finish = (value: string | null) => {
+        this.picking = false
+        sheet.remove()
+        window.removeEventListener('keydown', keys, true)
+        resolve(value ? (value as T) : null)
+      }
+      // Number keys pick an option, Escape cancels
+      const keys = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') return finish(null)
+        const options = [...sheet.querySelectorAll<HTMLElement>('[data-value]')].filter((b) => b.dataset.value)
+        const pick = options[Number(event.key) - 1]
+        if (pick) {
+          event.stopPropagation()
+          finish(pick.dataset.value!)
+        }
+      }
+      window.addEventListener('keydown', keys, true)
       sheet.addEventListener('click', (event) => {
         const hit = (event.target as HTMLElement).closest<HTMLElement>('[data-value]')
         if (!hit && event.target !== sheet) return
-        this.picking = false
-        sheet.remove()
-        resolve(hit && hit.dataset.value ? (hit.dataset.value as T) : null)
+        finish(hit?.dataset.value ?? null)
       })
     })
   }
@@ -319,15 +442,14 @@ export class TableScreen implements Screen {
     const points = view.rules.mode === 'points'
     const matchOver = match.matchWinner !== null
     const winnerName = view.winner === this.me ? 'You' : this.name(view.winner!)
+    const verb = view.winner === this.me ? 'win' : 'wins'
 
-    const title = points && matchOver
-      ? `${winnerName} ${view.winner === this.me ? 'win' : 'wins'} the match`
-      : `${winnerName} ${view.winner === this.me ? 'win' : 'wins'}${points ? ' the round' : ''}`
+    const title = points && matchOver ? `${winnerName} ${verb} the match` : `${winnerName} ${verb}${points ? ' the round' : ''}`
 
     const scores = points
       ? `<ol class="scores">${[...view.players]
           .sort((a, b) => match.scores[b.id] - match.scores[a.id])
-          .map((p) => `<li class="${p.id === view.winner ? 'is-winner' : ''}"><span>${esc(p.id === this.me ? 'You' : p.name)}</span><span>${match.scores[p.id]}${p.id === view.winner ? ` <em>+${match.lastRoundPoints}</em>` : ''}</span></li>`)
+          .map((p) => `<li class="${p.id === view.winner ? 'is-winner' : ''}"><span class="choice__who">${avatarHTML(p.avatar)}${esc(p.id === this.me ? 'You' : p.name)}</span><span>${match.scores[p.id]}${p.id === view.winner ? ` <em>+${match.lastRoundPoints}</em>` : ''}</span></li>`)
           .join('')}</ol>`
       : ''
 
@@ -354,55 +476,67 @@ export class TableScreen implements Screen {
     this.root.append(sheet)
   }
 
-  // ─── Animation ────────────────────────────────────────────────
+  // ─── Turn alert ───────────────────────────────────────────────
+
+  private turnAlert(view: PlayerView): void {
+    const turn = view.winner ? null : view.turn
+    const becameMine = turn === this.me && this.lastTurn !== this.me && this.lastTurn !== null
+    this.lastTurn = turn
+    if (!becameMine || !prefs.settings.turnAlert) return
+
+    audio.play('turn')
+    pulse(this.root.querySelector<HTMLElement>('.me__name'))
+    if (document.hidden) document.title = `● Your turn · ${TITLE}`
+    if ('vibrate' in navigator) navigator.vibrate?.(25)
+  }
+
+  // ─── Animation and the move log ───────────────────────────────
 
   private snapshot(): Snapshot {
     const cards = new Map<number, DOMRect>()
     const seats = new Map<string, DOMRect>()
     this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]').forEach((b) => cards.set(Number(b.dataset.card), b.getBoundingClientRect()))
-    this.root.querySelectorAll<HTMLElement>('[data-seat]').forEach((s) => seats.set(s.dataset.seat!, s.getBoundingClientRect()))
+    this.root.querySelectorAll<HTMLElement>('[data-seat]').forEach((s) => seats.set(s.dataset.seat!, s.querySelector('.seat__avatar')!.getBoundingClientRect()))
     seats.set(this.me, $(this.root, '[data-hand]').getBoundingClientRect())
-    return {
-      cards,
-      seats,
-      draw: this.root.querySelector('.pile--draw .card')?.getBoundingClientRect(),
-      discard: this.root.querySelector('.pile--discard .is-top')?.getBoundingClientRect(),
-    }
+    return { cards, seats, draw: this.root.querySelector('.pile--draw .card')?.getBoundingClientRect() }
   }
 
   private deal(): void {
     const from = this.root.querySelector('.pile--draw .card')?.getBoundingClientRect()
-    this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]').forEach((b, i) => flyFrom(b, from, i * 70, 380))
+    this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]').forEach((b, i) => flyFrom(b, from, i * 70))
+  }
+
+  private seatEl(id: string): HTMLElement | null {
+    return id === this.me ? this.root.querySelector<HTMLElement>('[data-me]') : this.root.querySelector<HTMLElement>(`[data-seat="${id}"]`)
   }
 
   private animate(events: GameEvent[], before: Snapshot): void {
     const notes: string[] = []
+    const sounds = new Set<Parameters<typeof audio.play>[0]>()
     const lastPlay = [...events].reverse().find((e) => e.type === 'play')
-    const seatEl = (id: string) =>
-      id === this.me ? this.root.querySelector<HTMLElement>('[data-me]') : this.root.querySelector<HTMLElement>(`[data-seat="${id}"]`)
     let drawDelay = 0
 
     for (const event of events) {
       switch (event.type) {
         case 'play': {
+          sounds.add('play')
           if (event !== lastPlay) break
           const top = this.root.querySelector<HTMLElement>('.pile--discard .is-top')
           if (!top) break
-          const from = event.playerId === this.me ? before.cards.get(event.card.id) : before.seats.get(event.playerId)
-          flyFrom(top, from)
-          bloom(top.querySelector('.card')!)
+          land(top, event.playerId === this.me ? before.cards.get(event.card.id) : before.seats.get(event.playerId))
           if (event.jumpIn) notes.push(`${this.name(event.playerId)} jumped in`)
           break
         }
         case 'draw': {
+          sounds.add('draw')
           if (event.playerId === this.me) {
             for (const card of event.cards) {
               const button = this.root.querySelector<HTMLElement>(`[data-hand] [data-card="${card.id}"]`)
-              if (button) flyFrom(button, before.draw, drawDelay, 360)
+              if (button) flyFrom(button, before.draw, drawDelay)
               drawDelay += 70
             }
           } else {
-            const to = seatEl(event.playerId)?.getBoundingClientRect()
+            const to = this.seatEl(event.playerId)?.querySelector('.seat__avatar')?.getBoundingClientRect()
             for (let i = 0; i < Math.min(event.count, 6); i++) {
               ghost(before.draw, to, drawDelay)
               drawDelay += 70
@@ -414,15 +548,17 @@ export class TableScreen implements Screen {
           break
         }
         case 'skip':
-          stamp(seatEl(event.playerId), ICON_SKIP)
-          if (event.playerId === this.me) notes.push('You were skipped')
+          if (event.playerId === this.me) {
+            banner(this.root.querySelector<HTMLElement>('[data-arena]')!, 'Your turn was skipped')
+            sounds.add('skip')
+          } else {
+            dimSeat(this.seatEl(event.playerId))
+          }
           break
-        case 'reverse': {
-          const dir = this.root.querySelector<HTMLElement>('.status__dir')
-          if (dir) pulse(dir)
+        case 'reverse':
+          pulse(this.root.querySelector<HTMLElement>('.status__dir'))
           notes.push('Reverse')
           break
-        }
         case 'stack':
           notes.push(`Stacked to +${event.total}`)
           break
@@ -430,11 +566,13 @@ export class TableScreen implements Screen {
           if (event.playerId !== this.me) notes.push(`${this.name(event.playerId)} picked ${COLOUR_NAME[event.colour].toLowerCase()}`)
           break
         case 'call':
-          pulse(seatEl(event.playerId))
+          sounds.add('call')
+          pulse(this.seatEl(event.playerId))
           if (event.playerId !== this.me) notes.push(`${this.name(event.playerId)} · last card`)
           break
         case 'catch':
-          shake(seatEl(event.playerId))
+          sounds.add('catch')
+          shake(this.seatEl(event.playerId))
           notes.push(`${this.name(event.byId)} caught ${event.playerId === this.me ? 'you' : this.name(event.playerId)} · +2`)
           break
         case 'challenge':
@@ -454,7 +592,8 @@ export class TableScreen implements Screen {
           notes.push('Reshuffled the pile')
           break
         case 'win':
-          setTimeout(() => burst(this.root.querySelector('.pile--discard')?.getBoundingClientRect()), 350)
+          sounds.add('win')
+          setTimeout(() => burst(this.root.querySelector('.pile--discard')?.getBoundingClientRect()), 400)
           break
         case 'start':
         case 'pass':
@@ -462,7 +601,47 @@ export class TableScreen implements Screen {
       }
     }
 
+    for (const sound of sounds) audio.play(sound)
     if (notes.length) this.toast(notes.slice(-2).join(' · '))
+  }
+
+  private describe(event: GameEvent): string | null {
+    const who = (id: string) => this.name(id)
+    const you = (id: string) => id === this.me
+    switch (event.type) {
+      case 'start':
+        return 'New round'
+      case 'play':
+        return `${who(event.playerId)} played ${cardLabel(event.card).toLowerCase()}${event.jumpIn ? ' · jump-in' : ''}`
+      case 'colour':
+        return `${who(event.playerId)} picked ${COLOUR_NAME[event.colour].toLowerCase()}`
+      case 'draw':
+        if (event.reason === 'turn') return `${who(event.playerId)} drew ${event.count === 1 ? 'a card' : `${event.count} cards`}`
+        if (event.reason === 'penalty') return `${who(event.playerId)} took ${event.count}`
+        return null
+      case 'pass':
+        return `${who(event.playerId)} passed`
+      case 'skip':
+        return `${who(event.playerId)} ${you(event.playerId) ? 'were' : 'was'} skipped`
+      case 'reverse':
+        return 'Direction reversed'
+      case 'stack':
+        return `Stacked to +${event.total}`
+      case 'swap':
+        return `${who(event.playerId)} swapped hands with ${you(event.withId) ? 'you' : who(event.withId)}`
+      case 'rotate':
+        return 'Every hand moved on'
+      case 'call':
+        return `${who(event.playerId)} called last card`
+      case 'catch':
+        return `${who(event.byId)} caught ${you(event.playerId) ? 'you' : who(event.playerId)} · +2`
+      case 'challenge':
+        return event.guilty ? `${who(event.challengerId)} caught a bluff` : `${who(event.challengerId)} lost a challenge · +6`
+      case 'reshuffle':
+        return 'Pile reshuffled'
+      case 'win':
+        return `${who(event.playerId)} ${you(event.playerId) ? 'win' : 'wins'}`
+    }
   }
 
   private toast(text: string): void {
@@ -472,11 +651,20 @@ export class TableScreen implements Screen {
     void toast.offsetWidth
     toast.classList.add('is-shown')
     if (this.toastTimer) clearTimeout(this.toastTimer)
-    this.toastTimer = setTimeout(() => toast.classList.remove('is-shown'), 2200)
+    this.toastTimer = setTimeout(() => toast.classList.remove('is-shown'), 2400)
   }
 }
 
-function sortCards(a: Card, b: Card): number {
-  const colour = (c: Card) => (c.colour ? ORDER[c.colour] : 9)
-  return colour(a) - colour(b) || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (a.value ?? 0) - (b.value ?? 0) || a.id - b.id
+export function speedFactor(): number {
+  return prefs.settings.botSpeed === 'relaxed' ? 1.5 : prefs.settings.botSpeed === 'fast' ? 0.55 : 1
+}
+
+const colourOf = (c: Card) => (c.colour ? COLOUR_ORDER[c.colour] : 9)
+
+function sortByColour(a: Card, b: Card): number {
+  return colourOf(a) - colourOf(b) || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (a.value ?? 0) - (b.value ?? 0) || a.id - b.id
+}
+
+function sortByNumber(a: Card, b: Card): number {
+  return KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (a.value ?? 0) - (b.value ?? 0) || colourOf(a) - colourOf(b) || a.id - b.id
 }

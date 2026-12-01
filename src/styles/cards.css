@@ -87,12 +87,12 @@
   font-size: 2.5em;
 }
 
-/* Card back · two cropped Rs, the same either way up */
+/* Card back · two cropped Rs, the same either way up, small enough to still read as R */
 .card--back .back-r {
   position: absolute;
   color: var(--card-ghost);
-  font-size: 10.625em;
+  font-size: 7em;
   line-height: 1;
 }
-.back-r--a { right: -0.12em; bottom: -0.34em; }
-.back-r--b { left: -0.12em; top: -0.34em; transform: rotate(180deg); }
+.back-r--a { right: -0.06em; bottom: -0.2em; }
+.back-r--b { left: -0.06em; top: -0.2em; transform: rotate(180deg); }
