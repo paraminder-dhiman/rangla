@@ -15,6 +15,9 @@ export interface Settings {
   botSpeed: BotSpeed
   handSort: HandSort
   turnAlert: boolean
+  tapTwice: boolean
+  showReactions: boolean
+  botReactions: boolean
 }
 
 export interface Prefs {
@@ -35,6 +38,9 @@ export const DEFAULT_SETTINGS: Settings = {
   botSpeed: 'normal',
   handSort: 'colour',
   turnAlert: true,
+  tapTwice: true,
+  showReactions: true,
+  botReactions: true,
 }
 
 const KEY = 'rangla.prefs.v1'
@@ -78,6 +84,9 @@ function sanitizeSettings(input: unknown): Settings {
     botSpeed: oneOf(raw.botSpeed, ['relaxed', 'normal', 'fast'] as const, DEFAULT_SETTINGS.botSpeed),
     handSort: oneOf(raw.handSort, ['colour', 'number'] as const, DEFAULT_SETTINGS.handSort),
     turnAlert: bool('turnAlert'),
+    tapTwice: bool('tapTwice'),
+    showReactions: bool('showReactions'),
+    botReactions: bool('botReactions'),
   }
 }
 

@@ -46,6 +46,7 @@ export function startApp(root: HTMLElement): void {
     botSpeed: speedFactor(),
     label: 'Solo game',
     dealHold: dealDuration,
+    botReactions: () => prefs.settings.botReactions,
     onSave: (snapshot: HostSnapshot | null) => (snapshot ? saveGame(snapshot) : clearSavedGame()),
   })
 
@@ -124,7 +125,7 @@ export function startApp(root: HTMLElement): void {
         const name = BOT_NAMES.find((n) => !used.has(n)) ?? `Bot ${used.size}`
         return { name, avatar: pickAvatars(1, taken)[0] }
       },
-      hostOptions: () => ({ botSpeed: speedFactor(), dealHold: dealDuration }),
+      hostOptions: () => ({ botSpeed: speedFactor(), dealHold: dealDuration, botReactions: () => prefs.settings.botReactions }),
     })
     room = roomHost
     history.replaceState(null, '', `#/room/${code}`)

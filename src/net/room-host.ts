@@ -43,6 +43,7 @@ export class RoomHost {
   private playerCount = 0
   private lobbyListeners = new Set<(lobby: LobbyState) => void>()
   private closed = false
+  private stopReactions: (() => void) | null = null
 
   constructor(transport: Transport, options: RoomHostOptions) {
     this.transport = transport
@@ -105,6 +106,8 @@ export class RoomHost {
     if (this.game || this.seats.length < 2) return false
     const seats: Seat[] = this.seats.map((s) => ({ id: s.id, name: s.name, avatar: s.avatar, isBot: s.isBot }))
     this.game = new GameHost(seats, this.rules, { ...this.options.hostOptions(), label: `Room ${this.code}` })
+    // Every reaction, from anyone or any bot, goes out to the whole table
+    this.stopReactions = this.game.onReaction((from, reaction) => this.send({ t: 'react', from, reaction }))
     for (const seat of this.seats) if (!seat.isBot && !seat.isHost) this.attach(seat)
     this.lobbyChanged()
     return true
@@ -112,6 +115,8 @@ export class RoomHost {
 
   backToLobby(): void {
     if (!this.game) return
+    this.stopReactions?.()
+    this.stopReactions = null
     for (const seat of this.seats) {
       seat.unsubscribe?.()
       seat.unsubscribe = null
@@ -147,6 +152,8 @@ export class RoomHost {
         onBackToLobby()
       },
       setBotSpeed: (factor) => this.game?.setBotSpeed(factor),
+      react: (playerId, reaction) => void this.game?.react(playerId, reaction),
+      onReaction: (listener) => this.game?.onReaction(listener) ?? (() => undefined),
     }
   }
 
@@ -196,6 +203,8 @@ export class RoomHost {
       const result = this.game.dispatch(seat.id, message.action as Action)
       if (!result.ok) this.send({ t: 'notice', text: result.reason }, from)
     }
+
+    if (message.t === 'react') this.game?.react(seat.id, message.reaction)
 
     if (message.t === 'bye') this.peerLeft(from, true)
   }

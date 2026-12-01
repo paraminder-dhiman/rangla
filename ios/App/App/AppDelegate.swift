@@ -3,6 +3,8 @@ import Capacitor
 
 class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        // The screen stays on while the app is open, so it doesn't lock between turns
+        application.isIdleTimerDisabled = true
         return true
     }
 

@@ -1,3 +1,4 @@
+import { isReaction, type Reaction } from '../game/reactions'
 import { COLOURS, type Colour } from '../engine/cards'
 import type { Action } from '../engine/moves'
 import { randomInt } from '../engine/random'
@@ -44,6 +45,7 @@ export type ClientMessage =
   | { t: 'hello'; v: number; clientId: string; name: string; avatar: string }
   | { t: 'act'; action: Action }
   | { t: 'bye' }
+  | { t: 'react'; reaction: Reaction }
 
 export type HostMessage =
   | { t: 'welcome'; v: number; seatId: string }
@@ -52,6 +54,7 @@ export type HostMessage =
   | { t: 'game'; update: HostUpdate }
   | { t: 'notice'; text: string }
   | { t: 'closed' }
+  | { t: 'react'; from: string; reaction: Reaction }
 
 // Everything that arrives from another device is checked before it's used
 export function readClientMessage(data: unknown): ClientMessage | null {
@@ -90,12 +93,15 @@ export function readClientMessage(data: unknown): ClientMessage | null {
     return null
   }
   if (m.t === 'bye') return { t: 'bye' }
+  if (m.t === 'react' && isReaction(m.reaction)) return { t: 'react', reaction: m.reaction }
   return null
 }
 
 export function readHostMessage(data: unknown): HostMessage | null {
   if (typeof data !== 'object' || data === null) return null
-  const m = data as { t?: unknown }
+  const m = data as { t?: unknown; from?: unknown; reaction?: unknown }
+  // Reactions are new in 0.3.2 · older apps simply ignore them, so rooms still mix versions
+  if (m.t === 'react') return typeof m.from === 'string' && isReaction(m.reaction) ? { t: 'react', from: m.from, reaction: m.reaction } : null
   return ['welcome', 'reject', 'lobby', 'game', 'notice', 'closed'].includes(m.t as string) ? (data as HostMessage) : null
 }
 

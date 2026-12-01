@@ -38,6 +38,10 @@ npx cap open android          # opens Android Studio
 
 Every push to `main` also builds everything on GitHub Actions: the website, a test APK for Android and an unsigned iPhone app (sign it with Sideloadly or AltStore).
 
+## Support
+
+Rangla is free and always will be. If you enjoy it, you can [sponsor it on GitHub](https://github.com/sponsors/paraminder-dhiman).
+
 ## Licence
 
 Code: [Apache 2.0](LICENSE). The name and logo: see [TRADEMARKS.md](TRADEMARKS.md). Third-party notices: [NOTICE](NOTICE).

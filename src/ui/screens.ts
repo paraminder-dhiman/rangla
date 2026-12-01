@@ -255,7 +255,10 @@ export function settingsPanel(): HTMLElement {
           { value: 'normal', label: 'Normal' },
           { value: 'fast', label: 'Fast' },
         ], s.botSpeed)}
-        ${toggle('data-setting', 'turnAlert', 'Turn alert', 'A soft note when it becomes your turn', s.turnAlert)}
+        ${toggle('data-setting', 'turnAlert', 'Turn alert', 'A soft note and a buzz when it becomes your turn', s.turnAlert)}
+        ${toggle('data-setting', 'showReactions', 'Reactions', 'Show the faces and phrases players send', s.showReactions)}
+        ${toggle('data-setting', 'botReactions', 'Bots react', 'Bots send a reaction now and then', s.botReactions)}
+        ${toggle('data-setting', 'tapTwice', 'Tap twice to play', 'On touch screens, the first tap lifts a card and the second plays it', s.tapTwice)}
       </section>
     </div>`)
 
@@ -290,12 +293,16 @@ export function settingsScreen(actions: { back: () => void }): Screen {
     </main>`)
   root.append(
     settingsPanel(),
-    el(`<p class="about">Rangla ${__APP_VERSION__} · open source, no ads, no tracking<br /><a href="https://github.com/paraminder-dhiman/rangla" target="_blank" rel="noopener">Source code on GitHub</a></p>`),
+    el(`<p class="about">Rangla ${__APP_VERSION__} · open source, no ads, no tracking<br /><a href="https://github.com/paraminder-dhiman/rangla" target="_blank" rel="noopener">Source code on GitHub</a><br /><a class="support" href="${SUPPORT_URL}" target="_blank" rel="noopener">${HEART}Support Rangla</a></p>`),
   )
   root.addEventListener('click', (event) => {
     if ((event.target as HTMLElement).closest('[data-act="back"]')) actions.back()
   })
   return { root }
 }
+
+// Donations go through GitHub Sponsors · no fees on personal sponsorships
+export const SUPPORT_URL = 'https://github.com/sponsors/paraminder-dhiman'
+export const HEART = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>'
 
 export { BACK, GEAR, select, toggle }

@@ -1,4 +1,5 @@
 import { catchChance, chooseTurn, remembersToCall, thinkTime } from '../bots/bot'
+import { isReaction, REACTION_COOLDOWN, type Reaction } from './reactions'
 import { applyAction, timeoutAction, type Action, type MoveResult } from '../engine/moves'
 import { chance } from '../engine/random'
 import type { Rules } from '../engine/rules'
@@ -36,7 +37,11 @@ export interface HostOptions {
   onSave?: (snapshot: HostSnapshot | null) => void
   // How long the deal animation takes for a round · bots wait this long before their first move
   dealHold?: (players: number, handSize: number) => number
+  // Whether bots send reactions now and then · read each time, so the setting applies straight away
+  botReactions?: () => boolean
 }
+
+type ReactionListener = (from: string, reaction: Reaction) => void
 
 type Listener = (update: HostUpdate) => void
 
@@ -53,6 +58,12 @@ export class GameHost implements TableLink {
   private readonly onSave?: (snapshot: HostSnapshot | null) => void
   private readonly dealHold?: (players: number, handSize: number) => number
   private holdUntil = 0
+  private readonly botReactions?: () => boolean
+  private readonly reactionListeners = new Set<ReactionListener>()
+  private readonly lastReaction = new Map<string, number>()
+  private reactionTimers: ReturnType<typeof setTimeout>[] = []
+  private reactedSeq = 0
+  private lastBotReaction = 0
   private timers: ReturnType<typeof setTimeout>[] = []
   private deadline: number | null = null
   private roundScored = false
@@ -65,11 +76,13 @@ export class GameHost implements TableLink {
     this.botSpeed = options.botSpeed ?? 1
     this.onSave = options.onSave
     this.dealHold = options.dealHold
+    this.botReactions = options.botReactions
     this.label = options.label ?? 'Solo game'
     if (snapshot) {
       this.match = snapshot.match
       this.state = snapshot.state
       this.roundScored = snapshot.state.winner !== null
+      this.reactedSeq = snapshot.state.seq
     } else {
       this.match = { round: 1, scores: Object.fromEntries(seats.map((s) => [s.id, 0])), lastRoundPoints: 0, matchWinner: null }
       this.state = createGame(seats, rules, 0)
@@ -140,7 +153,77 @@ export class GameHost implements TableLink {
     this.startRound()
   }
 
+  // ─── Reactions ───────────────────────────────────────────────
+
+  react(playerId: string, reaction: unknown): boolean {
+    if (!isReaction(reaction) || !this.state.players.some((p) => p.id === playerId)) return false
+    const now = Date.now()
+    if (now - (this.lastReaction.get(playerId) ?? 0) < REACTION_COOLDOWN) return false
+    this.lastReaction.set(playerId, now)
+    for (const listener of this.reactionListeners) listener(playerId, reaction)
+    return true
+  }
+
+  onReaction(listener: ReactionListener): () => void {
+    this.reactionListeners.add(listener)
+    return () => this.reactionListeners.delete(listener)
+  }
+
+  // Bots react to what just happened · rarely, and never more than one every few seconds
+  private botReact(): void {
+    const events = this.state.log.filter((e) => e.seq > this.reactedSeq)
+    this.reactedSeq = this.state.seq
+    if (!this.botReactions?.() || Date.now() - this.lastBotReaction < 3000) return
+
+    const players = this.state.players
+    const bot = (id: string) => players.find((p) => p.id === id && p.isBot)
+    const randomBot = () => {
+      const bots = players.filter((p) => p.isBot)
+      return bots[Math.floor(Math.random() * bots.length)]
+    }
+    let pick: { from: string; reaction: Reaction } | null = null
+    const maybe = (odds: number, from: string | undefined, reaction: Reaction) => {
+      if (!pick && from && Math.random() < odds) pick = { from, reaction }
+    }
+
+    for (const event of events) {
+      switch (event.type) {
+        case 'win': {
+          if (bot(event.playerId)) maybe(0.8, event.playerId, 'gg')
+          else maybe(0.6, randomBot()?.id, Math.random() < 0.5 ? 'bravo' : 'gg')
+          break
+        }
+        case 'draw':
+          if (event.reason === 'penalty' && event.count >= 4) maybe(0.6, bot(event.playerId)?.id, 'cry')
+          break
+        case 'catch':
+          maybe(0.7, bot(event.playerId)?.id, 'oops')
+          maybe(0.4, bot(event.byId)?.id, 'laugh')
+          break
+        case 'challenge':
+          if (!event.guilty) maybe(0.6, bot(event.challengerId)?.id, 'oops')
+          break
+        case 'skip':
+          maybe(0.2, bot(event.playerId)?.id, 'wow')
+          break
+        case 'play': {
+          const player = bot(event.playerId)
+          if (player?.hand.length === 1) maybe(0.4, player.id, 'phew')
+          else if (player && (event.card.kind === 'wild4' || event.card.kind === 'draw2')) maybe(0.2, player.id, 'fire')
+          break
+        }
+      }
+    }
+
+    if (!pick) return
+    const { from, reaction } = pick
+    this.lastBotReaction = Date.now()
+    this.reactionTimers.push(setTimeout(() => this.react(from, reaction), 500 + Math.random() * 800))
+  }
+
   destroy(): void {
+    for (const timer of this.reactionTimers) clearTimeout(timer)
+    this.reactionListeners.clear()
     this.clearTimers()
     this.listeners.clear()
   }
@@ -149,6 +232,7 @@ export class GameHost implements TableLink {
     this.clearTimers()
     this.roundScored = false
     this.state = createGame(this.seats, this.rules, this.match.round - 1)
+    this.reactedSeq = 0
     this.hold()
     for (const id of this.sentSeq.keys()) this.sentSeq.set(id, 0)
     this.changed()
@@ -156,6 +240,7 @@ export class GameHost implements TableLink {
 
   private changed(): void {
     if (this.state.winner && !this.roundScored) this.scoreRound()
+    this.botReact()
     this.schedule()
     for (const id of this.listeners.keys()) this.send(id, false)
     this.save()

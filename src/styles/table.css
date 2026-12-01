@@ -188,6 +188,148 @@
 .ghost .card { --w: var(--ghost-w, 60px); }
 .confetti { position: fixed; z-index: 30; width: 12px; height: 12px; margin: -6px 0 0 -6px; pointer-events: none; }
 
+/* ─── Build 3.1 · the phone table fits the screen exactly, with bigger cards and a clear turn ─── */
+
+.table {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  padding: calc(6px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));
+  gap: 6px;
+}
+.arena { min-height: 0; gap: 4px; }
+.centre { min-height: 0; gap: 10px; }
+
+/* Opponents · a row of avatars across the top that scrolls sideways when the table is full */
+.seats {
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  gap: 2px;
+  margin: 0 -12px;
+  padding: 6px 12px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.seats::-webkit-scrollbar { display: none; }
+.seat {
+  flex: none;
+  flex-direction: column;
+  height: auto;
+  min-width: 64px;
+  max-width: 84px;
+  padding: 6px 6px 6px;
+  gap: 5px;
+  border: none;
+  border-radius: 16px;
+  background: transparent;
+  font-size: 12px;
+}
+.seat__avatar { width: clamp(40px, 12vw, 52px); height: clamp(40px, 12vw, 52px); border-radius: 50%; }
+.seat__info { max-width: 100%; gap: 4px; }
+.seat__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat__count {
+  flex: none;
+  min-width: 20px;
+  padding: 1px 5px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 11px;
+  text-align: center;
+}
+.seat__badge { position: absolute; top: 0; right: -4px; font-size: 10px; padding: 2px 6px; }
+.seat.is-turn { background: var(--surface); }
+.seat.is-catchable { box-shadow: inset 0 0 0 1.5px var(--rani); }
+
+/* Whoever's turn it is gets a ring that breathes · with a turn timer, a second ring counts down */
+.seat.is-turn .seat__avatar { animation: turn-ring 1.8s ease-in-out infinite; box-shadow: 0 0 0 3px var(--table), 0 0 0 5.5px var(--ink); }
+@keyframes turn-ring {
+  50% { box-shadow: 0 0 0 3px var(--table), 0 0 0 5.5px var(--ink), 0 0 0 12px color-mix(in srgb, var(--ink) 12%, transparent); }
+}
+.seat__ring { position: absolute; inset: -7px; width: calc(100% + 14px); height: calc(100% + 14px); transform: rotate(-90deg); pointer-events: none; }
+.seat__ring circle { fill: none; stroke: var(--rani); stroke-width: 2.5; stroke-dasharray: 100; animation: ring-run linear forwards; }
+@keyframes ring-run { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 100; } }
+
+/* Bigger cards · sized from the screen's width and height, so they never push anything off */
+.pile { --card-w: clamp(72px, min(31vw, 15vh), 150px); z-index: 1; }
+@supports (height: 1dvh) { .pile { --card-w: clamp(72px, min(31vw, 15dvh), 150px); } }
+
+/* The play direction · two arrows circling the piles, flipped when play reverses */
+.piles { position: relative; }
+.direction {
+  position: absolute;
+  left: -15%;
+  right: -15%;
+  top: 0;
+  bottom: 0;
+  color: var(--muted);
+  opacity: 0.6;
+  pointer-events: none;
+  transition: transform 500ms var(--ease);
+}
+.direction svg { width: 100%; height: 100%; overflow: visible; }
+.direction.is-reversed { transform: scaleX(-1); }
+
+.status { font-size: 14px; }
+.dots::after { content: ''; display: inline-block; width: 1.2em; text-align: left; animation: dots 1.6s steps(4) infinite; }
+
+/* Your turn · a frame round the screen in the current colour */
+.table::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  border: 4px solid var(--frame, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.table.is-my-turn::after { opacity: 1; }
+.table[data-colour='marigold'] { --frame: var(--marigold); }
+.table[data-colour='rani'] { --frame: var(--rani); }
+.table[data-colour='teal'] { --frame: var(--teal); }
+.table[data-colour='indigo'] { --frame: var(--indigo); }
+
+.me { gap: 6px; padding-top: 2px; }
+.me__head { position: relative; }
+.turn-pill {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 5px 16px;
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #fff;
+  animation: pill-in 320ms var(--ease);
+}
+.turn-pill--marigold { background: var(--marigold); color: #17152B; }
+.turn-pill--rani { background: var(--rani); }
+.turn-pill--teal { background: var(--teal); }
+.turn-pill--indigo { background: var(--indigo); }
+@keyframes pill-in { from { opacity: 0; transform: translate(-50%, -30%); } }
+
+.hand { --card-w: clamp(62px, min(26vw, 13.5vh), 128px); height: calc(var(--card-w) * 1.4 + 30px); padding-top: 30px; }
+@supports (height: 1dvh) { .hand { --card-w: clamp(62px, min(26vw, 13.5dvh), 128px); } }
+.hand { transition: filter var(--dur) var(--ease); }
+.hand.is-waiting { filter: saturate(0.45) brightness(0.88); }
+.table.is-my-turn .hand__card:not(.is-playable) .card { filter: saturate(0.4) brightness(0.72); }
+.hand__card .card { transition: filter var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
+.hand__card.is-selected { transform: translateY(-30px); z-index: 2; }
+.hand__card.is-selected .card { box-shadow: 0 0 0 2px var(--card-rim), 0 0 0 4.5px var(--ink); }
+
+/* Small icons keep their look but get a bigger invisible area to tap */
+.icon-btn { position: relative; }
+.icon-btn--small::after { content: ''; position: absolute; inset: -6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .seat.is-turn .seat__avatar, .dots::after, .turn-pill { animation: none; }
+}
+
 /* ─── Wide screens · seats around the table, bigger cards, a move log ───
    Sizes follow the window in both directions (vw and vh), so a laptop and a 1440p monitor both fill up */
 @media (min-width: 900px) and (min-height: 560px) {
@@ -207,7 +349,7 @@
   .table__meta { font-size: clamp(13px, 0.85vw, 16px); }
   .arena { grid-column: 1; grid-row: 2; min-height: 0; }
 
-  .seats { position: absolute; inset: 0; pointer-events: none; }
+  .seats { position: absolute; inset: 0; pointer-events: none; margin: 0; padding: 0; overflow: visible; }
   .seat {
     position: absolute;
     left: var(--x);
@@ -218,6 +360,7 @@
     gap: 6px;
     height: auto;
     min-width: clamp(110px, 8vw, 160px);
+    max-width: none;
     padding: 10px 12px;
     border-radius: 20px;
     background: transparent;
@@ -290,6 +433,8 @@
   .hand__card.is-playable { transform: translateY(-22px); }
   .hand__card:hover { transform: translateY(-8px); z-index: 1; }
   .hand__card.is-playable:hover { transform: translateY(-34px); }
+  .hand__card.is-selected, .hand__card.is-selected:hover { transform: translateY(-40px); }
+  .direction { opacity: 0.45; left: -12%; right: -12%; }
   .hand__key {
     display: block;
     position: absolute;
@@ -301,3 +446,57 @@
   .actions { flex-direction: column; justify-content: flex-end; gap: clamp(8px, 1vh, 14px); padding-bottom: 6px; }
   .actions .btn { flex: none; min-height: clamp(48px, 5.4vh, 64px); border-radius: 32px; font-size: clamp(16px, 1vw, 19px); }
 }
+
+/* ─── Reactions ─── */
+.me { position: relative; }
+.tray {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16), 0 0 0 1px var(--line);
+  animation: tray-in 200ms var(--ease);
+}
+@keyframes tray-in { from { opacity: 0; transform: translateY(6px); } }
+.tray.is-cooling { opacity: 0.5; pointer-events: none; }
+.tray__faces { display: grid; grid-template-columns: repeat(6, 44px); gap: 4px; }
+.tray__phrases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.tray__face, .tray__phrase { padding: 0; border: none; background: none; border-radius: 22px; transition: transform var(--dur-fast) var(--ease); }
+.tray__face:active, .tray__phrase:active { transform: scale(0.92); }
+.tray__face { width: 44px; height: 44px; }
+.tray__face .reaction { width: 100%; height: 100%; }
+.tray__phrase .reaction { width: 100%; }
+
+.reaction--face { display: block; }
+.reaction--phrase {
+  display: inline-block;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--cream);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.reaction-float { position: fixed; z-index: 25; pointer-events: none; transform: translate(-50%, -50%); }
+.reaction-float .reaction--face { width: clamp(48px, 13vw, 72px); height: clamp(48px, 13vw, 72px); filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.18)); }
+.reaction-float .reaction--phrase { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
+
+@media (min-width: 900px) and (min-height: 560px) {
+  .tray { right: auto; left: 0; bottom: calc(100% + 10px); }
+  .tray__faces { grid-template-columns: repeat(6, 52px); }
+  .tray__face { width: 52px; height: 52px; }
+}
+
+/* Support links · quiet, never in the way */
+.support { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.support svg { width: 15px; height: 15px; color: var(--rani); }
+.support--results { align-self: center; margin-top: 4px; font-size: 13px; text-decoration: none; }

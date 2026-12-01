@@ -1,3 +1,4 @@
+import type { Reaction } from '../game/reactions'
 import type { Action, MoveResult } from '../engine/moves'
 import type { HostUpdate } from '../game/host'
 import type { TableLink } from '../game/link'
@@ -33,6 +34,7 @@ export class RoomClient {
   private gameListener: ((update: HostUpdate) => void) | null = null
   private noticeListeners = new Set<(text: string, fatal: boolean) => void>()
   private gameStartListeners = new Set<() => void>()
+  private reactionListeners = new Set<(from: string, reaction: Reaction) => void>()
   private searchTimer: ReturnType<typeof setTimeout>
   private helloTimer: ReturnType<typeof setInterval>
 
@@ -113,6 +115,11 @@ export class RoomClient {
         this.noticeListeners.add(listener)
         return () => this.noticeListeners.delete(listener)
       },
+      react: (_playerId, reaction) => this.send({ t: 'react', reaction }),
+      onReaction: (listener) => {
+        this.reactionListeners.add(listener)
+        return () => this.reactionListeners.delete(listener)
+      },
     }
   }
 
@@ -160,6 +167,9 @@ export class RoomClient {
         break
       case 'notice':
         for (const listener of this.noticeListeners) listener(message.text, false)
+        break
+      case 'react':
+        for (const listener of this.reactionListeners) listener(message.from, message.reaction)
         break
       case 'closed':
         this.setStatus({ kind: 'closed' })

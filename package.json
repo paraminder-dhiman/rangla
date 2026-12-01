@@ -1,7 +1,7 @@
 {
   "name": "rangla",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -23,6 +23,7 @@
     "@capacitor/android": "^9.0.0",
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
     "@capacitor/ios": "^9.0.0",
     "trystero": "^0.27.0"
   },

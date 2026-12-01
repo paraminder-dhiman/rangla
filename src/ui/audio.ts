@@ -4,7 +4,7 @@ import { prefs } from './storage'
 // Every sound is made in code with the Web Audio API · no files, nothing to license, tiny download.
 // Music and sound effects share the Lo-fi café instruments, so the whole game sounds like one piece.
 
-export type SoundName = 'play' | 'draw' | 'deal' | 'turn' | 'call' | 'catch' | 'skip' | 'win' | 'tap'
+export type SoundName = 'play' | 'draw' | 'deal' | 'turn' | 'call' | 'catch' | 'skip' | 'win' | 'tap' | 'pop'
 
 // Alert notes come from the café chords (D major 9), so they always sit in key with the music
 
@@ -89,6 +89,11 @@ class AudioEngine {
       case 'win':
         v.keys(t, [62, 66, 69, 73, 76], 2.6, 0.14)
         ;[74, 78, 81, 85].forEach((n, i) => v.note(t + 0.2 + i * 0.13, n, 1.4, 0.08))
+        break
+      // A reaction floating up · a soft high key with a tiny tap under it
+      case 'pop':
+        v.tap(t, 0.08)
+        v.note(t + 0.01, 81 + [0, 4, 7][Math.floor(Math.random() * 3)], 0.6, 0.06)
         break
       case 'tap':
         v.tap(t, 0.12)

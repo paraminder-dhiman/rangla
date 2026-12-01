@@ -139,3 +139,31 @@ describe('rooms', () => {
     host.close()
   })
 })
+
+describe('reactions', () => {
+  it('sends reactions to the whole table and limits how often', async () => {
+    const network = new MemoryNetwork()
+    const host = makeHost(network)
+    const a = join(network, 'a', 'Meera')
+    const b = join(network, 'b', 'Kabir')
+    await flush()
+    host.start()
+    await flush()
+
+    const seenByHost: string[] = []
+    const seenByB: string[] = []
+    host.link(() => undefined).onReaction?.((from, reaction) => seenByHost.push(`${from}:${reaction}`))
+    b.link().onReaction?.((from, reaction) => seenByB.push(`${from}:${reaction}`))
+
+    const meera = a.myId!
+    a.link().react?.(meera, 'bravo')
+    a.link().react?.(meera, 'laugh') // too soon · dropped
+    host.link(() => undefined).react?.('host', 'gg')
+    await flush()
+
+    expect(seenByHost.sort()).toEqual([`${meera}:bravo`, 'host:gg'].sort())
+    expect(seenByB.sort()).toEqual([`${meera}:bravo`, 'host:gg'].sort())
+    expect(readClientMessage({ t: 'react', reaction: 'shout' })).toBeNull()
+    host.close()
+  })
+})

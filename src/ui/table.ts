@@ -6,6 +6,10 @@ import type { HostUpdate, MatchInfo } from '../game/host'
 import type { TableLink } from '../game/link'
 import { banner, burst, dimSeat, flyFrom, ghost, land, pulse, shake } from './anim'
 import { motion } from './motion'
+import { buzz, keepAwake } from './native'
+import { reactionHTML } from './reactions'
+import { PHRASES, REACTION_COOLDOWN, REACTION_TEXT, REACTIONS, type Reaction } from '../game/reactions'
+import { HEART, SUPPORT_URL } from './screens'
 import { audio } from './audio'
 import { avatarHTML } from './avatar'
 import { backHTML, cardHTML, COLOUR_NAME, SHAPE, shapeHTML } from './cards'
@@ -13,7 +17,12 @@ import { $, el, esc, reducedMotion } from './dom'
 import { GEAR, settingsPanel, type Screen } from './screens'
 import { prefs, savePrefs } from './storage'
 
-const ICON_DIRECTION = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/></svg>'
+// Two arcs either side of the piles · up on the left and down on the right is clockwise, and it flips when play reverses
+const DIRECTION_RING = `<svg viewBox="0 0 200 100" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path vector-effect="non-scaling-stroke" d="M16 78 Q 0 50 16 22" /><path vector-effect="non-scaling-stroke" d="M9 26 L 16 22 L 19 30" />
+  <path vector-effect="non-scaling-stroke" d="M184 22 Q 200 50 184 78" /><path vector-effect="non-scaling-stroke" d="M191 74 L 184 78 L 181 70" />
+</svg>`
+const ICON_REACT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9" cy="10" r=".6" fill="currentColor"/><circle cx="15" cy="10" r=".6" fill="currentColor"/></svg>'
 const ICON_SORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M4 12h7M4 17h4M17 5v14M14 16l3 3 3-3"/></svg>'
 const ICON_CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 const COLOUR_ORDER: Record<string, number> = { marigold: 0, rani: 1, teal: 2, indigo: 3 }
@@ -33,6 +42,11 @@ export class TableScreen implements Screen {
   private deadline: number | null = null
   private log: string[] = []
   private lastTurn: string | null = null
+  // Tap twice to play · the card lifted by the first tap, and whether the last tap was a finger
+  private selected: number | null = null
+  private touch = false
+  private stopReactions: (() => void) | null = null
+  private reactedAt = 0
   private disconnect: () => void
   private resultsTimer: ReturnType<typeof setTimeout> | null = null
   private toastTimer: ReturnType<typeof setTimeout> | null = null
@@ -63,6 +77,7 @@ export class TableScreen implements Screen {
           <section class="seats" data-seats></section>
           <section class="centre">
             <div class="piles">
+              <div class="direction" data-direction>${DIRECTION_RING}</div>
               <button class="pile pile--draw" data-act="draw" aria-label="Draw a card"></button>
               <div class="pile pile--discard" data-discard></div>
             </div>
@@ -83,16 +98,21 @@ export class TableScreen implements Screen {
     `)
 
     this.root.addEventListener('click', (event) => this.onClick(event))
+    this.root.addEventListener('pointerdown', (event) => (this.touch = event.pointerType === 'touch'))
+    keepAwake(true)
     window.addEventListener('resize', this.onResize)
     window.addEventListener('keydown', this.onKey)
     document.addEventListener('visibilitychange', this.onVisible)
     this.stopNotices = link.onNotice?.((text) => this.toast(text)) ?? null
+    this.stopReactions = link.onReaction?.((from, reaction) => this.showReaction(from, reaction)) ?? null
     this.disconnect = link.connect(me, (update) => this.update(update))
   }
 
   dispose(): void {
+    keepAwake(false)
     this.disconnect()
     this.stopNotices?.()
+    this.stopReactions?.()
     window.removeEventListener('resize', this.onResize)
     window.removeEventListener('keydown', this.onKey)
     document.removeEventListener('visibilitychange', this.onVisible)
@@ -142,7 +162,18 @@ export class TableScreen implements Screen {
     const meIndex = view.players.findIndex((p) => p.id === this.me)
     const others = [...view.players.slice(meIndex + 1), ...view.players.slice(0, meIndex)]
 
-    $(this.root, '[data-meta]').textContent =
+    // The whole screen says whose turn it is · a frame in the current colour when it's yours
+    this.root.classList.toggle('is-my-turn', myTurn)
+    this.root.dataset.colour = view.currentColour
+    if (!view.hand.some((c) => c.id === this.selected && view.playable.includes(c.id))) this.selected = null
+
+    const direction = $(this.root, '[data-direction]')
+    if (direction.classList.contains('is-reversed') !== (view.direction === -1)) {
+      direction.classList.toggle('is-reversed', view.direction === -1)
+      direction.setAttribute('aria-label', view.direction === 1 ? 'Play goes clockwise' : 'Play goes anticlockwise')
+      if (!reducedMotion() && this.lastTurn !== null) direction.animate([{ rotate: '-120deg', opacity: 0 }, { rotate: '0deg' }], { duration: 600, easing: motion.ease })
+    }
+
       view.rules.mode === 'points' && this.match
         ? `${this.link.label} · round ${this.match.round} · to ${view.rules.targetScore}`
         : this.link.label
@@ -162,7 +193,7 @@ export class TableScreen implements Screen {
         <button class="seat ${isTurn ? 'is-turn' : ''} ${catchable ? 'is-catchable' : ''}" data-seat="${p.id}"
           style="--x: ${x.toFixed(1)}%; --y: ${y.toFixed(1)}%"
           aria-label="${esc(p.name)} · ${p.count} cards${catchable ? ' · tap to catch' : ''}">
-          <span class="seat__avatar">${avatarHTML(p.avatar)}</span>
+          <span class="seat__avatar">${avatarHTML(p.avatar)}${isTurn && this.deadline ? `<svg class="seat__ring" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.5" pathLength="100" style="animation-duration: ${Math.max(0, this.deadline - Date.now())}ms"/></svg>` : ''}</span>
           <span class="seat__info">
             <span class="seat__name">${esc(p.name)}</span>
             <span class="seat__count">${p.count}</span>
@@ -192,18 +223,23 @@ export class TableScreen implements Screen {
     $(this.root, '[data-me-head]').innerHTML = `
       <span class="me__avatar">${avatarHTML(me.avatar)}</span>
       <span class="me__name ${myTurn ? 'is-turn' : ''}">${esc(me.name)}</span>
+      ${myTurn ? `<span class="turn-pill turn-pill--${view.currentColour}">Your turn</span>` : ''}
       ${me.calledLast && me.count === 1 ? '<span class="seat__badge">Last card</span>' : ''}
       ${view.catchable === this.me ? '<span class="me__warn">Call it before someone catches you</span>' : ''}
       ${myTurn && this.deadline ? `<span class="timer"><span style="animation-duration: ${Math.max(0, this.deadline - Date.now())}ms"></span></span>` : '<span class="me__spacer"></span>'}
+      ${this.link.react ? `<button class="icon-btn icon-btn--small" data-act="react" aria-label="Send a reaction" aria-keyshortcuts="R" title="Reactions (R)">${ICON_REACT}</button>` : ''}
       <button class="icon-btn icon-btn--small" data-act="sort" aria-label="Sort by ${prefs.settings.handSort === 'colour' ? 'number' : 'colour'}" title="Sort by ${prefs.settings.handSort === 'colour' ? 'number' : 'colour'}">${ICON_SORT}</button>
     `
 
     const hand = [...view.hand].sort(prefs.settings.handSort === 'number' ? sortByNumber : sortByColour)
-    $(this.root, '[data-hand]').innerHTML = hand
+    const handEl = $(this.root, '[data-hand]')
+    handEl.classList.toggle('is-waiting', !myTurn)
+    handEl.innerHTML = hand
       .map((card, i) => {
         const playable = view.playable.includes(card.id)
         const key = i < 9 ? String(i + 1) : i === 9 ? '0' : ''
-        return `<button class="hand__card ${playable ? 'is-playable' : ''}" data-card="${card.id}" aria-label="${cardLabel(card)}${playable ? ' · playable' : ''}" ${key ? `aria-keyshortcuts="${key}"` : ''}>${cardHTML(card)}${key ? `<span class="hand__key">${key}</span>` : ''}</button>`
+        const selected = card.id === this.selected
+        return `<button class="hand__card ${playable ? 'is-playable' : ''} ${selected ? 'is-selected' : ''}" data-card="${card.id}" aria-label="${cardLabel(card)}${playable ? ' · playable' : ''}" ${key ? `aria-keyshortcuts="${key}"` : ''}>${cardHTML(card)}${key ? `<span class="hand__key">${key}</span>` : ''}</button>`
       })
       .join('')
     this.layoutHand()
@@ -215,7 +251,6 @@ export class TableScreen implements Screen {
 
   private statusHTML(view: PlayerView, myTurn: boolean): string {
     const colour = view.currentColour
-    const dir = `<span class="status__dir ${view.direction === -1 ? 'is-reversed' : ''}" aria-label="${view.direction === 1 ? 'Clockwise' : 'Anticlockwise'}">${ICON_DIRECTION}</span>`
     let text: string
 
     if (view.winner) text = view.winner === this.me ? 'You win' : `${esc(this.name(view.winner))} wins`
@@ -223,10 +258,10 @@ export class TableScreen implements Screen {
     else if (myTurn && view.pendingDraw > 0) text = `Stack, or draw ${view.pendingDraw}`
     else if (myTurn && view.drawnCardId !== null) text = 'Play the card you drew, or pass'
     else if (myTurn) text = 'Your turn'
-    else text = `${esc(this.name(view.turn))}'s turn`
+    else text = `${esc(this.name(view.turn))}'s turn<span class="dots" aria-hidden="true"></span>`
 
     const pending = view.pendingDraw > 0 && !myTurn ? `<span class="status__pending">+${view.pendingDraw}</span>` : ''
-    return `${shapeHTML(colour)}<span class="status__colour colour-${colour}">${COLOUR_NAME[colour]}</span><span class="status__sep">·</span><span>${text}</span>${pending}${dir}`
+    return `${shapeHTML(colour)}<span class="status__colour colour-${colour}">${COLOUR_NAME[colour]}</span><span class="status__sep">·</span><span>${text}</span>${pending}`
   }
 
   private actionsHTML(view: PlayerView, myTurn: boolean): string {
@@ -269,12 +304,16 @@ export class TableScreen implements Screen {
     audio.unlock()
     const target = event.target as HTMLElement
     if (this.picking || !this.view) return
-    const quickAct = target.closest<HTMLElement>('[data-act="leave"], [data-act="settings"]')?.dataset.act
+    const reaction = target.closest<HTMLElement>('[data-reaction]')?.dataset.reaction
+    if (reaction) return this.sendReaction(reaction as Reaction)
+    if (!target.closest('.tray')) this.closeTray()
+    const quickAct = target.closest<HTMLElement>('[data-act="leave"], [data-act="settings"], [data-act="react"]')?.dataset.act
     if (quickAct) return this.act(quickAct)
     if (this.dealing) return
 
     const cardButton = target.closest<HTMLElement>('[data-card]')
-    if (cardButton && cardButton.closest('[data-hand]')) return void this.tapCard(Number(cardButton.dataset.card), cardButton)
+    if (cardButton && cardButton.closest('[data-hand]')) return void this.tapCard(Number(cardButton.dataset.card), cardButton, this.touch)
+    if (this.selected !== null) this.select(null)
 
     const seat = target.closest<HTMLElement>('[data-seat]')
     if (seat) {
@@ -302,6 +341,8 @@ export class TableScreen implements Screen {
         return void this.confirmLeave()
       case 'settings':
         return void this.openSettings()
+      case 'react':
+        return this.toggleTray()
       case 'sort':
         prefs.settings.handSort = prefs.settings.handSort === 'colour' ? 'number' : 'colour'
         savePrefs()
@@ -319,25 +360,32 @@ export class TableScreen implements Screen {
     if (/^[0-9]$/.test(key)) {
       const index = key === '0' ? 9 : Number(key) - 1
       const button = this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]')[index]
-      if (button) void this.tapCard(Number(button.dataset.card), button)
+      if (button) void this.tapCard(Number(button.dataset.card), button, false)
       return
     }
 
-    const map: Record<string, string> = { d: 'draw', ' ': 'pass', l: 'last', c: 'challenge' }
+    const map: Record<string, string> = { d: 'draw', ' ': 'pass', l: 'last', c: 'challenge', r: 'react' }
     const name = map[key]
     if (!name) return
     event.preventDefault()
+    if (name === 'react') return this.toggleTray()
     if (name === 'pass' && this.view.drawnCardId === null) return
     if (name === 'draw' && this.view.drawnCardId !== null) return
     audio.unlock()
     this.act(name)
   }
 
-  private async tapCard(cardId: number, button: HTMLElement): Promise<void> {
+  private async tapCard(cardId: number, button: HTMLElement, touch: boolean): Promise<void> {
     const view = this.view!
     const card = view.hand.find((c) => c.id === cardId)
     if (!card) return
-    if (!view.playable.includes(cardId)) return void shake(button)
+    if (!view.playable.includes(cardId)) {
+      this.select(null)
+      return void shake(button)
+    }
+    // On a touch screen the first tap only lifts the card, so a stray tap never plays it
+    if (touch && prefs.settings.tapTwice && this.selected !== cardId) return this.select(cardId)
+    this.select(null)
 
     const action: Action = { type: 'play', cardId }
     if (isWild(card)) {
@@ -351,6 +399,71 @@ export class TableScreen implements Screen {
       action.target = target
     }
     this.send(action)
+  }
+
+  // ─── Reactions ───────────────────────────────────────────────
+
+  private toggleTray(): void {
+    if (this.root.querySelector('.tray')) return this.closeTray()
+    if (!this.link.react) return
+    const faces = REACTIONS.filter((r) => !PHRASES.includes(r))
+    const tray = el(`
+      <div class="tray" role="menu" aria-label="Reactions">
+        <div class="tray__faces">${faces.map((r) => `<button class="tray__face" role="menuitem" data-reaction="${r}">${reactionHTML(r)}</button>`).join('')}</div>
+        <div class="tray__phrases">${PHRASES.map((r) => `<button class="tray__phrase" role="menuitem" data-reaction="${r}">${reactionHTML(r)}</button>`).join('')}</div>
+      </div>`)
+    $(this.root, '[data-me]').append(tray)
+    if (Date.now() - this.reactedAt < REACTION_COOLDOWN) tray.classList.add('is-cooling')
+  }
+
+  private closeTray(): void {
+    this.root.querySelector('.tray')?.remove()
+  }
+
+  private sendReaction(reaction: Reaction): void {
+    this.closeTray()
+    if (Date.now() - this.reactedAt < REACTION_COOLDOWN) return
+    this.reactedAt = Date.now()
+    this.link.react?.(this.me, reaction)
+  }
+
+  // A reaction rises from the sender's avatar and fades out
+  private showReaction(from: string, reaction: Reaction): void {
+    if (!prefs.settings.showReactions) return
+    const anchor = from === this.me
+      ? this.root.querySelector('.me__avatar')
+      : this.root.querySelector(`[data-seat="${from}"] .seat__avatar`)
+    const box = anchor?.getBoundingClientRect()
+    if (!box) return
+
+    const bubble = el(`<div class="reaction-float" aria-live="polite" aria-label="${esc(this.name(from))}: ${REACTION_TEXT[reaction]}">${reactionHTML(reaction)}</div>`)
+    bubble.style.top = `${box.top}px`
+    this.root.append(bubble)
+    // Kept fully on screen, even when the avatar sits at the very edge
+    const half = bubble.offsetWidth / 2 + 8
+    bubble.style.left = `${Math.min(window.innerWidth - half, Math.max(half, box.left + box.width / 2))}px`
+    audio.play('pop')
+
+    const rise = from === this.me ? -70 : 46
+    const still = reducedMotion()
+    bubble.animate(
+      still
+        ? [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }]
+        : [
+            { transform: 'translate(-50%, -50%) scale(0.4)', opacity: 0 },
+            { transform: `translate(-50%, calc(-50% + ${rise * 0.4}px)) scale(1.1)`, opacity: 1, offset: 0.15 },
+            { transform: `translate(-50%, calc(-50% + ${rise * 0.8}px)) scale(1)`, opacity: 1, offset: 0.8 },
+            { transform: `translate(-50%, calc(-50% + ${rise}px)) scale(0.95)`, opacity: 0 },
+          ],
+      { duration: 2200, easing: 'ease-out', fill: 'forwards' },
+    ).onfinish = () => bubble.remove()
+  }
+
+  private select(cardId: number | null): void {
+    this.selected = cardId
+    for (const button of this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]')) {
+      button.classList.toggle('is-selected', Number(button.dataset.card) === cardId)
+    }
   }
 
   private send(action: Action): void {
@@ -484,6 +597,7 @@ export class TableScreen implements Screen {
           ${scores}
           ${next}
           <button class="btn btn--ghost" data-result="home">${this.link.online ? 'Leave room' : 'Home'}</button>
+          <a class="support support--results" href="${SUPPORT_URL}" target="_blank" rel="noopener">${HEART}Enjoying Rangla? Support it</a>
         </div>
       </div>`)
 
@@ -508,7 +622,7 @@ export class TableScreen implements Screen {
     audio.play('turn')
     pulse(this.root.querySelector<HTMLElement>('.me__name'))
     if (document.hidden) document.title = `● Your turn · ${TITLE}`
-    if ('vibrate' in navigator) navigator.vibrate?.(25)
+    void buzz()
   }
 
   // ─── Animation and the move log ───────────────────────────────
