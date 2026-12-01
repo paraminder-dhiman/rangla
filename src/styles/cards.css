@@ -96,3 +96,18 @@
 }
 .back-r--a { right: -0.06em; bottom: -0.2em; }
 .back-r--b { left: -0.06em; top: -0.2em; transform: rotate(180deg); }
+
+/* The name across the middle of the back · the game is digital only, so it's always the right way up */
+.card--back .back-word {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cream);
+  opacity: 0.85;
+  font-size: 1.05em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1;
+}

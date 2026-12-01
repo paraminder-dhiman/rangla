@@ -6,8 +6,7 @@ import { prefs } from './storage'
 
 export type SoundName = 'play' | 'draw' | 'deal' | 'turn' | 'call' | 'catch' | 'skip' | 'win' | 'tap'
 
-// Notes from the café chords (D major 9) · effects pick from these so they always sit in key with the music
-const CHORD = [62, 66, 69, 73, 76]
+// Alert notes come from the café chords (D major 9), so they always sit in key with the music
 
 class AudioEngine {
   private ctx: AudioContext | null = null
@@ -54,43 +53,45 @@ class AudioEngine {
     const v = this.voice
     if (!this.ctx || !v || !prefs.settings.sound) return
     const t = this.ctx.currentTime + 0.01
-    const note = () => CHORD[Math.floor(Math.random() * CHORD.length)]
 
     switch (name) {
+      // Cards sound like cards · paper and table, warmed up like the music
       case 'play':
-        v.rim(t, 0.12)
-        v.hiss(t, 0.09, 'bandpass', 1400, 0.1, 0.6)
-        v.bell(t + 0.02, note() + 12, 0.05)
+        v.slide(t, 0.11, 2600, 900, 0.22)
+        v.tap(t + 0.08, 0.32)
         break
       case 'draw':
-        v.hiss(t, 0.12, 'highpass', 3500, 0.09)
+        v.slide(t, 0.16, 800, 2200, 0.16)
         break
       case 'deal':
-        v.hiss(t, 0.05, 'highpass', 4200, 0.05)
-        break
-      case 'turn':
-        v.bell(t, 78, 0.07)
-        v.bell(t + 0.15, 85, 0.06)
-        break
-      case 'call':
-        v.bell(t, 81, 0.06)
-        v.bell(t + 0.1, 88, 0.06)
-        break
-      case 'catch':
-        v.bass(t, 38, 0.45, 0.28)
-        v.rim(t, 0.14)
-        v.bell(t + 0.1, 74, 0.05)
+        v.slide(t, 0.06, 2200, 1200, 0.1)
+        v.tap(t + 0.045, 0.12)
         break
       case 'skip':
-        v.bell(t, 83, 0.05)
-        v.bell(t + 0.13, 78, 0.05)
+        v.slide(t, 0.11, 2600, 900, 0.18)
+        v.tap(t + 0.08, 0.3)
+        v.note(t + 0.12, 69, 0.9, 0.08)
+        break
+      case 'catch':
+        v.tap(t, 0.38)
+        v.bass(t, 38, 0.45, 0.24)
+        v.slide(t + 0.06, 0.2, 800, 2400, 0.14)
+        break
+      // Alerts use the café keys, soft and in key with the music
+      case 'turn':
+        v.note(t, 73, 1.1, 0.1)
+        v.note(t + 0.16, 78, 1.3, 0.09)
+        break
+      case 'call':
+        v.note(t, 76, 1, 0.1)
+        v.note(t + 0.11, 81, 1.2, 0.1)
         break
       case 'win':
         v.keys(t, [62, 66, 69, 73, 76], 2.6, 0.14)
-        ;[86, 90, 93, 97].forEach((n, i) => v.bell(t + 0.18 + i * 0.12, n, 0.05))
+        ;[74, 78, 81, 85].forEach((n, i) => v.note(t + 0.2 + i * 0.13, n, 1.4, 0.08))
         break
       case 'tap':
-        v.rim(t, 0.1)
+        v.tap(t, 0.12)
         break
     }
   }

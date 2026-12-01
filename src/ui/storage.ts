@@ -4,7 +4,6 @@ import { randomAvatar, sanitizeAvatar } from './avatar'
 export type Theme = 'system' | 'light' | 'dark'
 export type BotSpeed = 'relaxed' | 'normal' | 'fast'
 export type HandSort = 'colour' | 'number'
-export type DealAnimation = 'everyone' | 'me'
 
 export interface Settings {
   theme: Theme
@@ -16,7 +15,6 @@ export interface Settings {
   botSpeed: BotSpeed
   handSort: HandSort
   turnAlert: boolean
-  dealAnimation: DealAnimation
 }
 
 export interface Prefs {
@@ -37,7 +35,6 @@ export const DEFAULT_SETTINGS: Settings = {
   botSpeed: 'normal',
   handSort: 'colour',
   turnAlert: true,
-  dealAnimation: 'everyone',
 }
 
 const KEY = 'rangla.prefs.v1'
@@ -81,7 +78,6 @@ function sanitizeSettings(input: unknown): Settings {
     botSpeed: oneOf(raw.botSpeed, ['relaxed', 'normal', 'fast'] as const, DEFAULT_SETTINGS.botSpeed),
     handSort: oneOf(raw.handSort, ['colour', 'number'] as const, DEFAULT_SETTINGS.handSort),
     turnAlert: bool('turnAlert'),
-    dealAnimation: oneOf(raw.dealAnimation, ['everyone', 'me'] as const, DEFAULT_SETTINGS.dealAnimation),
   }
 }
 

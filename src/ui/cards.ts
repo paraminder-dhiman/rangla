@@ -51,7 +51,7 @@ export function cardHTML(card: Card): string {
 }
 
 export function backHTML(): string {
-  return '<div class="card card--back"><span class="back-r back-r--a">R</span><span class="back-r back-r--b">R</span></div>'
+  return '<div class="card card--back"><span class="back-r back-r--a">R</span><span class="back-r back-r--b">R</span><span class="back-word">rangla</span></div>'
 }
 
 export function cardName(card: Card): string {

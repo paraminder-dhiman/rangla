@@ -65,6 +65,8 @@ export function ghost(
   card.style.left = `${from.left}px`
   card.style.top = `${from.top}px`
   card.style.width = `${from.width}px`
+  // The flying back is drawn at the pile's size, so its Rs and name match the real card
+  card.style.setProperty('--ghost-w', `${from.width}px`)
   card.style.visibility = 'hidden'
   document.body.append(card)
 

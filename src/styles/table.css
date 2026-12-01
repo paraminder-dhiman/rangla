@@ -185,7 +185,7 @@
 
 /* Animation helpers that live outside the table */
 .ghost { position: fixed; z-index: 30; pointer-events: none; }
-.ghost .card { --w: 100%; width: 100%; height: auto; aspect-ratio: 5 / 7; font-size: 8px; }
+.ghost .card { --w: var(--ghost-w, 60px); }
 .confetti { position: fixed; z-index: 30; width: 12px; height: 12px; margin: -6px 0 0 -6px; pointer-events: none; }
 
 /* ─── Wide screens · seats around the table, bigger cards, a move log ───

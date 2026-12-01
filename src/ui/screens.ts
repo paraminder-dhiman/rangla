@@ -234,10 +234,6 @@ export function settingsPanel(): HTMLElement {
           { value: 'dark', label: 'Dark' },
         ], s.theme)}
         ${toggle('data-setting', 'animations', 'Animations', 'Cards fly, land and bloom', s.animations)}
-        ${select('data-setting', 'dealAnimation', 'Dealing', [
-          { value: 'everyone', label: 'Deal to everyone' },
-          { value: 'me', label: 'Deal to me only' },
-        ], s.dealAnimation, 'How cards are dealt at the start of a round')}
         ${select('data-setting', 'handSort', 'Sort my hand', [
           { value: 'colour', label: 'By colour' },
           { value: 'number', label: 'By number' },

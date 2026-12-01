@@ -522,46 +522,30 @@ export class TableScreen implements Screen {
     return { cards, seats, draw: this.root.querySelector('.pile--draw .card')?.getBoundingClientRect() }
   }
 
-  // Cards leave the pile face down, one at a time around the table · yours turn over as they land
+  // Your cards leave the pile face down one at a time and turn over as they land
   private deal(): void {
-    const view = this.view
     const from = this.root.querySelector('.pile--draw .card')?.getBoundingClientRect()
-    if (!view || !from || reducedMotion()) return
+    if (!this.view || !from || reducedMotion()) return
 
-    const everyone = prefs.settings.dealAnimation === 'everyone'
-    const step = everyone ? DEAL_STEP_EVERYONE : DEAL_STEP_ME
     const mine = [...this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]')]
-    const meIndex = view.players.findIndex((p) => p.id === this.me)
-    const order = [...view.players.slice(meIndex + 1), ...view.players.slice(0, meIndex + 1)]
-    const rounds = Math.max(mine.length, ...view.players.map((p) => p.count))
-
     this.dealing = true
     for (const button of mine) button.style.opacity = '0'
 
-    let delay = 0
-    for (let round = 0; round < rounds; round++) {
-      for (const player of order) {
-        if (player.id === this.me) {
-          const button = mine[round]
-          if (!button) continue
-          const to = button.getBoundingClientRect()
-          ghost(from, to, delay, { endScale: to.width / from.width, fade: false })
-          setTimeout(() => {
-            button.style.opacity = ''
-            button.animate([{ transform: `${getComputedStyle(button).transform === 'none' ? '' : getComputedStyle(button).transform} rotateY(90deg)` }, {}], { duration: 220, easing: motion.ease })
-          }, delay + motion.flyDuration)
-        } else {
-          if (!everyone || round >= player.count) continue
-          ghost(from, this.root.querySelector(`[data-seat="${player.id}"] .seat__avatar`)?.getBoundingClientRect(), delay)
-        }
-        setTimeout(() => audio.play('deal'), delay)
-        delay += step
-      }
-    }
+    mine.forEach((button, i) => {
+      const delay = i * DEAL_STEP
+      const to = button.getBoundingClientRect()
+      ghost(from, to, delay, { endScale: to.width / from.width, fade: false })
+      setTimeout(() => audio.play('deal'), delay)
+      setTimeout(() => {
+        button.style.opacity = ''
+        const resting = getComputedStyle(button).transform
+        button.animate([{ transform: `${resting === 'none' ? '' : resting} rotateY(90deg)` }, {}], { duration: 220, easing: motion.ease })
+      }, delay + motion.flyDuration)
+    })
     setTimeout(() => {
       this.dealing = false
       for (const button of mine) button.style.opacity = ''
-    }, delay + motion.flyDuration + 80)
+    }, mine.length * DEAL_STEP + motion.flyDuration + 80)
   }
 
   private seatEl(id: string): HTMLElement | null {
@@ -713,15 +697,12 @@ export class TableScreen implements Screen {
   }
 }
 
-const DEAL_STEP_EVERYONE = 45
-const DEAL_STEP_ME = 90
+const DEAL_STEP = 90
 
 // How long a deal takes · the host waits this long before bots start, so nobody moves mid-deal
-export function dealDuration(players: number, handSize: number): number {
+export function dealDuration(_players: number, handSize: number): number {
   if (!prefs.settings.animations) return 0
-  const cards = prefs.settings.dealAnimation === 'everyone' ? players * handSize : handSize
-  const step = prefs.settings.dealAnimation === 'everyone' ? DEAL_STEP_EVERYONE : DEAL_STEP_ME
-  return cards * step + motion.flyDuration + 300
+  return handSize * DEAL_STEP + motion.flyDuration + 300
 }
 
 export function speedFactor(): number {
