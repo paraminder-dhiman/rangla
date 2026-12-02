@@ -10,9 +10,10 @@ import { audio } from './audio'
 import { pickAvatars } from './avatar'
 import { cardHTML } from './cards'
 import { openMotionPanel } from './motion'
+import { installShapeMasks } from './shapes'
 import { registerServiceWorker, setupBackButton, shareBase } from './native'
 import { homeScreen, settingsScreen, soloSetupScreen, type Screen } from './screens'
-import { clearSavedGame, loadSavedGame, prefs, saveGame } from './storage'
+import { clearSavedGame, loadSavedGame, prefs, saveGame, savePrefs } from './storage'
 import { friendsScreen, LobbyScreen, roomLink } from './rooms'
 import { dealDuration, speedFactor, TableScreen } from './table'
 import { applyTheme } from './theme'
@@ -22,6 +23,7 @@ const BOT_NAMES = ['Aarav', 'Meera', 'Kabir', 'Zoya', 'Dev', 'Isha', 'Neel', 'Ta
 // Swaps one screen for the next and tidies up after the old one
 export function startApp(root: HTMLElement): void {
   applyTheme()
+  installShapeMasks()
   void setupBackButton(root)
   void registerServiceWorker()
   let current: Screen | null = null
@@ -139,6 +141,12 @@ export function startApp(root: HTMLElement): void {
       myId: () => roomHost.myId,
       link: roomLink(roomHost.code, shareBase()),
       leave: home,
+      myLook: () => prefs.avatar,
+      changeLook: (code) => {
+        prefs.avatar = code
+        savePrefs()
+        roomHost.setLook(code)
+      },
       rules,
       addBot: () => roomHost.addBot(),
       remove: (id) => roomHost.removeSeat(id),
@@ -169,7 +177,18 @@ export function startApp(root: HTMLElement): void {
     let playing = false
     const showLobby = () => {
       playing = false
-      lobby = new LobbyScreen(code, { isHost: false, myId: () => joined.myId, link: roomLink(code, shareBase()), leave: home })
+      lobby = new LobbyScreen(code, {
+        isHost: false,
+        myId: () => joined.myId,
+        link: roomLink(code, shareBase()),
+        leave: home,
+        myLook: () => prefs.avatar,
+        changeLook: (look) => {
+          prefs.avatar = look
+          savePrefs()
+          joined.updateLook(look)
+        },
+      })
       if (joined.lobby) lobby.setLobby(joined.lobby)
       show(lobby)
     }

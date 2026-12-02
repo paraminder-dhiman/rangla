@@ -1,3 +1,4 @@
+import { sanitizeAvatar } from '../ui/avatar'
 import type { Action, MoveResult } from '../engine/moves'
 import { sanitizeRules, type Rules } from '../engine/rules'
 import type { Seat } from '../engine/state'
@@ -96,6 +97,14 @@ export class RoomHost {
     this.lobbyChanged()
   }
 
+  // The host changed their look in the lobby
+  setLook(avatar: string): void {
+    const clean = sanitizeAvatar(avatar)
+    if (this.game || !clean) return
+    this.seats[0].avatar = clean
+    this.lobbyChanged()
+  }
+
   setRules(rules: Rules): void {
     if (this.game) return
     this.rules = sanitizeRules(rules)
@@ -170,6 +179,11 @@ export class RoomHost {
       // Someone coming back after a refresh or a dropped connection gets their old seat
       const returning = this.seats.find((s) => s.clientId === message.clientId)
       if (returning) {
+        // A hello from someone already seated is also how they change their name or look in the lobby
+        if (!this.game) {
+          returning.name = message.name
+          returning.avatar = sanitizeAvatar(message.avatar) ?? returning.avatar
+        }
         returning.peer = from
         returning.connected = true
         if (returning.dropTimer) clearTimeout(returning.dropTimer)
@@ -186,7 +200,7 @@ export class RoomHost {
       if (this.game) return this.send({ t: 'reject', v: PROTOCOL, reason: 'started' }, from)
       if (this.seats.length >= MAX_SEATS) return this.send({ t: 'reject', v: PROTOCOL, reason: 'full' }, from)
 
-      const seat = this.seat(`p${++this.playerCount}`, message.name, message.avatar || this.options.pickBot(this.seats.map((s) => s.avatar)).avatar, false, false)
+      const seat = this.seat(`p${++this.playerCount}`, message.name, sanitizeAvatar(message.avatar) ?? this.options.pickBot(this.seats.map((s) => s.avatar)).avatar, false, false)
       seat.clientId = message.clientId
       seat.peer = from
       seat.connected = true

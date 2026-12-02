@@ -121,3 +121,50 @@
 .wild-mark i:nth-child(2) { background: var(--rani); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .wild-mark i:nth-child(3) { background: var(--teal); }
 .wild-mark i:nth-child(4) { background: var(--indigo); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+
+/* ─── Final deck · Surya, Kamal, Pahad and Chand drawn whole, with even padding on every edge ───
+   --pad is the same gap from all four edges, measured to the visible ink */
+.card { --pad: calc(var(--u) * 0.68); }
+.shape { display: block; overflow: visible; }
+
+.card__shape {
+  position: absolute;
+  right: calc(var(--pad) - var(--u) * 0.08);
+  top: calc(var(--pad) - var(--u) * 0.08);
+  width: 3.6em;
+  height: 3.6em;
+  background: none;
+  color: var(--fill);
+  transform: none;
+}
+.card__index { left: calc(var(--pad) - var(--u) * 0.06); top: calc(var(--pad) - var(--u) * 0.14); gap: 0.3em; }
+.card__index .card__glyph { width: 0.72em; height: 0.72em; background: none; color: var(--inkc); }
+.card__index-icon { display: block; width: 1.125em; height: 1.125em; }
+.card__index-icon svg { width: 100%; height: 100%; display: block; }
+.card__index-icon--skip { margin-left: -0.36em; }
+.card__big { left: calc(var(--pad) - var(--u) * 0.12); bottom: calc(var(--pad) - var(--u) * 0.62); line-height: 1; }
+.card__big--small { bottom: calc(var(--pad) - var(--u) * 0.3); }
+.card__icon { left: calc(var(--pad) - var(--u) * 0.38); bottom: calc(var(--pad) - var(--u) * 0.4); width: 3.4em; height: 3.4em; }
+.card__icon--skip { left: calc(var(--pad) - var(--u) * 1.1); }
+
+/* Wild cards · the four shapes top-right, a bigger set bottom-left, a tiny set in the corner */
+.card--wild .tone-fill { color: var(--fill); }
+.card--wild .tone-ink { color: var(--inkc); }
+.card--wild .tone-fill, .card--wild .tone-ink { display: block; }
+.card--wild .tone-fill .shape, .card--wild .tone-ink .shape { width: 100%; height: 100%; }
+.wild-top { position: absolute; right: var(--pad); top: var(--pad); display: grid; grid-template-columns: 1.7em 1.7em; grid-auto-rows: 1.7em; gap: 0.27em; }
+.wild-big { position: absolute; left: var(--pad); bottom: var(--pad); display: grid; grid-template-columns: 1.64em 1.64em; grid-auto-rows: 1.64em; gap: 0.34em; }
+.card__index--wild { color: var(--cream); }
+.card__index .wild-mark { display: grid; grid-template-columns: 0.5em 0.5em; grid-auto-rows: 0.5em; gap: 0.12em; }
+.wild-mark i { display: none; }
+.card__big--wild { color: var(--cream); }
+
+/* Small shapes in text, buttons, the home mark and confetti */
+.glyph { background: none !important; }
+.glyph .shape { width: 100%; height: 100%; }
+.glyph--marigold { color: var(--marigold); }
+.glyph--rani { color: var(--rani); }
+.glyph--teal { color: var(--teal); }
+.glyph--indigo { color: var(--indigo); }
+.confetti { background: none; }
+.confetti .glyph { width: 100%; height: 100%; display: block; }

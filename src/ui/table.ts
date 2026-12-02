@@ -12,7 +12,7 @@ import { PHRASES, REACTION_COOLDOWN, REACTION_TEXT, REACTIONS, type Reaction } f
 import { HEART, SUPPORT_URL } from './screens'
 import { audio } from './audio'
 import { avatarHTML } from './avatar'
-import { backHTML, cardHTML, COLOUR_NAME, SHAPE, shapeHTML } from './cards'
+import { backHTML, cardHTML, COLOUR_NAME, shapeHTML } from './cards'
 import { $, el, esc, reducedMotion } from './dom'
 import { GEAR, settingsPanel, type Screen } from './screens'
 import { prefs, savePrefs } from './storage'
@@ -27,6 +27,32 @@ const ICON_SORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const ICON_CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 const COLOUR_ORDER: Record<string, number> = { marigold: 0, rani: 1, teal: 2, indigo: 3 }
 const KIND_ORDER: Record<Card['kind'], number> = { number: 0, skip: 1, reverse: 2, draw2: 3, wild: 4, wild4: 5 }
+// How far a press has to move before it counts as a drag rather than a tap
+const DRAG_START = 10
+// How far a dragged card turns in 3D, in degrees
+const MAX_TURN = 40
+
+interface Drag {
+  kind: 'card' | 'pile'
+  cardId: number | null
+  pointerId: number
+  startX: number
+  startY: number
+  lastX: number
+  source: HTMLElement
+  ghost: HTMLElement | null
+  offsetX: number
+  offsetY: number
+  tilt: number
+  tiltX: number
+  // Where the pointer wants the card, and where the card actually is · it eases toward the pointer every frame
+  targetX: number
+  targetY: number
+  x: number
+  y: number
+  frame: number
+}
+
 const TITLE = 'Rangla'
 
 interface Snapshot {
@@ -46,6 +72,10 @@ export class TableScreen implements Screen {
   private selected: number | null = null
   private touch = false
   private stopReactions: (() => void) | null = null
+  // Drag and drop · a press becomes a drag once it moves far enough, otherwise it stays a tap
+  private drag: Drag | null = null
+  private suppressClick = false
+  private dropOrigin: { cardId: number | null; rect: DOMRect } | null = null
   private reactedAt = 0
   private disconnect: () => void
   private resultsTimer: ReturnType<typeof setTimeout> | null = null
@@ -101,7 +131,13 @@ export class TableScreen implements Screen {
     `)
 
     this.root.addEventListener('click', (event) => this.onClick(event))
-    this.root.addEventListener('pointerdown', (event) => (this.touch = event.pointerType === 'touch'))
+    this.root.addEventListener('pointerdown', (event) => {
+      this.touch = event.pointerType === 'touch'
+      this.pressStart(event)
+    })
+    this.root.addEventListener('pointermove', (event) => this.pressMove(event))
+    this.root.addEventListener('pointerup', (event) => this.pressEnd(event, false))
+    this.root.addEventListener('pointercancel', (event) => this.pressEnd(event, true))
     keepAwake(true)
     window.addEventListener('resize', this.onResize)
     this.placeActions()
@@ -243,7 +279,8 @@ export class TableScreen implements Screen {
         const playable = view.playable.includes(card.id)
         const key = i < 9 ? String(i + 1) : i === 9 ? '0' : ''
         const selected = card.id === this.selected
-        return `<button class="hand__card ${playable ? 'is-playable' : ''} ${selected ? 'is-selected' : ''}" data-card="${card.id}" aria-label="${cardLabel(card)}${playable ? ' · playable' : ''}" ${key ? `aria-keyshortcuts="${key}"` : ''}>${cardHTML(card)}${key ? `<span class="hand__key">${key}</span>` : ''}</button>`
+        const dragged = this.drag?.ghost && this.drag.cardId === card.id
+        return `<button class="hand__card ${playable ? 'is-playable' : ''} ${selected ? 'is-selected' : ''} ${dragged ? 'is-dragged' : ''}" data-card="${card.id}" aria-label="${cardLabel(card)}${playable ? ' · playable' : ''}" ${key ? `aria-keyshortcuts="${key}"` : ''}>${cardHTML(card)}${key ? `<span class="hand__key">${key}</span>` : ''}</button>`
       })
       .join('')
     this.layoutHand()
@@ -316,6 +353,11 @@ export class TableScreen implements Screen {
 
   private onClick(event: Event): void {
     audio.unlock()
+    // The click that ends a drag is not a tap
+    if (this.suppressClick) {
+      this.suppressClick = false
+      return
+    }
     const target = event.target as HTMLElement
     if (this.picking || !this.view) return
     const reaction = target.closest<HTMLElement>('[data-reaction]')?.dataset.reaction
@@ -401,18 +443,27 @@ export class TableScreen implements Screen {
     if (touch && prefs.settings.tapTwice && this.selected !== cardId) return this.select(cardId)
     this.select(null)
 
+    const action = await this.playAction(cardId)
+    if (action) this.send(action)
+  }
+
+  // Builds the play · asks for a colour on wilds and who to swap with on 7s · null if the player backs out
+  private async playAction(cardId: number): Promise<Action | null> {
+    const view = this.view!
+    const card = view.hand.find((c) => c.id === cardId)
+    if (!card) return null
     const action: Action = { type: 'play', cardId }
     if (isWild(card)) {
       const colour = await this.pickColour()
-      if (!colour) return
+      if (!colour) return null
       action.colour = colour
     }
     if (view.rules.sevenZero && card.kind === 'number' && card.value === 7 && view.hand.length > 1) {
       const target = await this.pickPlayer()
-      if (!target) return
+      if (!target) return null
       action.target = target
     }
-    this.send(action)
+    return action
   }
 
   // ─── Reactions ───────────────────────────────────────────────
@@ -489,7 +540,7 @@ export class TableScreen implements Screen {
     return this.overlay<Colour>(
       'Pick a colour',
       `<div class="colours">${COLOURS.map(
-        (c, i) => `<button class="colour-pick" data-value="${c}" aria-keyshortcuts="${i + 1}"><span class="glyph glyph--${c} shape-${SHAPE[c]}"></span>${COLOUR_NAME[c]}</button>`,
+        (c, i) => `<button class="colour-pick" data-value="${c}" aria-keyshortcuts="${i + 1}">${shapeHTML(c)}${COLOUR_NAME[c]}</button>`,
       ).join('')}</div>`,
     )
   }
@@ -647,8 +698,217 @@ export class TableScreen implements Screen {
     this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]').forEach((b) => cards.set(Number(b.dataset.card), b.getBoundingClientRect()))
     this.root.querySelectorAll<HTMLElement>('[data-seat]').forEach((s) => seats.set(s.dataset.seat!, s.querySelector('.seat__avatar')!.getBoundingClientRect()))
     seats.set(this.me, $(this.root, '[data-hand]').getBoundingClientRect())
-    return { cards, seats, draw: this.root.querySelector('.pile--draw .card')?.getBoundingClientRect() }
+    let draw = this.root.querySelector('.pile--draw .card')?.getBoundingClientRect()
+    // A dropped card lands from where it was let go, not from its old spot in the hand
+    if (this.dropOrigin) {
+      if (this.dropOrigin.cardId === null) draw = this.dropOrigin.rect
+      else cards.set(this.dropOrigin.cardId, this.dropOrigin.rect)
+      this.dropOrigin = null
+    }
+    return { cards, seats, draw }
   }
+
+  // ─── Drag and drop ───────────────────────────────────────────
+
+  private pressStart(event: PointerEvent): void {
+    if (event.button !== 0 || this.picking || this.dealing || !this.view || this.drag) return
+    const target = event.target as HTMLElement
+    const card = target.closest<HTMLElement>('[data-hand] .hand__card')
+    const pile = target.closest<HTMLElement>('.pile--draw')
+    const source = card ?? pile
+    if (!source) return
+    this.drag = {
+      kind: card ? 'card' : 'pile',
+      cardId: card ? Number(card.dataset.card) : null,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      source,
+      ghost: null,
+      offsetX: 0,
+      offsetY: 0,
+      tilt: 0,
+      tiltX: 0,
+      targetX: 0,
+      targetY: 0,
+      x: 0,
+      y: 0,
+      frame: 0,
+    }
+  }
+
+  private pressMove(event: PointerEvent): void {
+    const drag = this.drag
+    if (!drag || event.pointerId !== drag.pointerId) return
+    if (!drag.ghost) {
+      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_START) return
+      this.beginDrag(drag, event)
+      if (!drag.ghost) return
+    }
+    event.preventDefault()
+    drag.targetX = event.clientX - drag.offsetX
+    drag.targetY = event.clientY - drag.offsetY
+    this.markDropTarget(this.dropTarget(drag, event.clientX, event.clientY))
+  }
+
+  private beginDrag(drag: Drag, event: PointerEvent): void {
+    const visual = drag.source.querySelector<HTMLElement>('.card')
+    if (!visual) return
+    const rect = visual.getBoundingClientRect()
+    drag.offsetX = event.clientX - rect.left
+    drag.offsetY = event.clientY - rect.top
+    // The lifted card · lift (scale) wraps tilt (3D turn), with a soft shadow on the table beneath it
+    const ghost = el(`<div class="drag-ghost"><div class="drag-lift"><div class="drag-tilt">${drag.kind === 'card' ? visual.outerHTML : backHTML()}<span class="drag-sheen"></span></div></div><div class="drag-shadow"></div></div>`)
+    ghost.style.width = `${rect.width}px`
+    ghost.style.setProperty('--ghost-w', `${rect.width}px`)
+    drag.x = drag.targetX = rect.left
+    drag.y = drag.targetY = rect.top
+    drag.targetX = event.clientX - drag.offsetX
+    drag.targetY = event.clientY - drag.offsetY
+    ghost.style.transform = `translate(${rect.left}px, ${rect.top}px)`
+    document.body.append(ghost)
+    drag.ghost = ghost
+    // The card lifts off the table · a gentle grow and a softening shadow
+    if (!reducedMotion()) ghost.firstElementChild!.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }], { duration: 180, easing: motion.ease, fill: 'forwards' })
+    const tilt = ghost.querySelector<HTMLElement>('.drag-tilt')!
+    const sheen = ghost.querySelector<HTMLElement>('.drag-sheen')!
+    const shadow = ghost.querySelector<HTMLElement>('.drag-shadow')!
+    shadow.style.width = `${rect.width}px`
+    shadow.style.height = `${rect.height}px`
+    const follow = () => {
+      const still = reducedMotion()
+      drag.x += (drag.targetX - drag.x) * (still ? 1 : 0.32)
+      drag.y += (drag.targetY - drag.y) * (still ? 1 : 0.32)
+      // The card turns in 3D with the movement · the leading edge dips away, and it levels out when you hold still
+      const turnY = still ? 0 : Math.max(-MAX_TURN, Math.min(MAX_TURN, (drag.targetX - drag.x) * 1.1))
+      const turnX = still ? 0 : Math.max(-MAX_TURN * 0.85, Math.min(MAX_TURN * 0.85, -(drag.targetY - drag.y) * 1.0))
+      drag.tilt += (turnY - drag.tilt) * 0.2
+      drag.tiltX += (turnX - drag.tiltX) * 0.2
+      ghost.style.transform = `translate(${drag.x.toFixed(1)}px, ${drag.y.toFixed(1)}px)`
+      tilt.style.transform = `perspective(600px) rotateX(${drag.tiltX.toFixed(2)}deg) rotateY(${drag.tilt.toFixed(2)}deg)`
+      // A faint sheen slides across the face as it turns, and the shadow shifts away from the tilt
+      sheen.style.setProperty('--sheen', `${(-drag.tilt * 2.2).toFixed(1)}%`)
+      shadow.style.transform = `translate(${(10 - drag.tilt * 0.35).toFixed(1)}px, ${(20 + drag.tiltX * 0.3).toFixed(1)}px)`
+      drag.frame = requestAnimationFrame(follow)
+    }
+    drag.frame = requestAnimationFrame(follow)
+    drag.source.classList.add('is-dragged')
+    this.select(null)
+    this.closeTray()
+    try {
+      this.root.setPointerCapture(drag.pointerId)
+    } catch {
+      // Some browsers refuse capture on synthetic events · the drag still works without it
+    }
+  }
+
+  // Where a drop would go · your card onto the middle of the table, or the draw pile into your hand
+  private dropTarget(drag: Drag, x: number, y: number): 'pile' | 'hand' | null {
+    if (drag.kind === 'card') {
+      const pile = this.root.querySelector('[data-discard]')?.getBoundingClientRect()
+      if (!pile) return null
+      const cx = pile.left + pile.width / 2
+      const cy = pile.top + pile.height / 2
+      const reach = Math.max(pile.width * 1.6, Math.min(window.innerWidth, window.innerHeight) * 0.28)
+      return Math.hypot(x - cx, y - cy) < reach ? 'pile' : null
+    }
+    const hand = this.root.querySelector('[data-hand]')?.getBoundingClientRect()
+    return hand && y > hand.top - 40 ? 'hand' : null
+  }
+
+  private markDropTarget(target: 'pile' | 'hand' | null): void {
+    this.root.querySelector('[data-discard]')?.classList.toggle('is-drop-target', target === 'pile')
+    this.root.querySelector('[data-hand]')?.classList.toggle('is-drop-target', target === 'hand')
+  }
+
+  private pressEnd(event: PointerEvent, cancelled: boolean): void {
+    const drag = this.drag
+    if (!drag || event.pointerId !== drag.pointerId) return
+    this.drag = null
+    if (!drag.ghost) return // never moved far enough · the normal click handles it as a tap
+
+    this.suppressClick = true
+    setTimeout(() => (this.suppressClick = false), 0)
+    this.markDropTarget(null)
+    const ghost = drag.ghost
+    const target = cancelled ? null : this.dropTarget(drag, event.clientX, event.clientY)
+    const view = this.view
+
+    const settle = () => {
+      ghost.remove()
+      this.root.querySelectorAll('.is-dragged').forEach((e) => e.classList.remove('is-dragged'))
+    }
+
+    cancelAnimationFrame(drag.frame)
+
+    if (view && target === 'pile' && drag.cardId !== null && view.playable.includes(drag.cardId)) {
+      void this.dropOnPile(drag, ghost, settle)
+      return
+    }
+    if (view && target === 'hand' && drag.kind === 'pile' && view.turn === this.me && view.drawnCardId === null && !view.winner) {
+      // The back straightens up as it reaches your hand, then the drawn cards fly in from there
+      const rect = ghost.firstElementChild!.getBoundingClientRect()
+      this.glide(ghost, rect.left, rect.top, 0, 1, 140).then(() => {
+        this.dropOrigin = { cardId: null, rect: ghost.firstElementChild!.getBoundingClientRect() }
+        settle()
+        this.act('draw')
+        setTimeout(() => (this.dropOrigin = null), 2000)
+      })
+      return
+    }
+
+    // Not a valid drop · the card glides back to where it came from
+    if (target === 'pile' && drag.cardId !== null) this.toast("That card doesn't match")
+    this.glideHome(drag, ghost, settle)
+  }
+
+  private glideHome(drag: Drag, ghost: HTMLElement, settle: () => void): void {
+    const home = this.root.querySelector<HTMLElement>(
+      drag.cardId !== null ? `[data-hand] [data-card="${drag.cardId}"] .card` : '.pile--draw .card',
+    )?.getBoundingClientRect()
+    if (!home) return settle()
+    void this.glide(ghost, home.left, home.top, 0, 1, motion.flyDuration).then(settle)
+  }
+
+  // Your card settles onto the pile · it straightens and shrinks to the pile's size on the way, so nothing jumps
+  private async dropOnPile(drag: Drag, ghost: HTMLElement, settle: () => void): Promise<void> {
+    // The card waits under the colour or swap picker while you choose
+    ghost.style.zIndex = '19'
+    const action = await this.playAction(drag.cardId!)
+    ghost.style.zIndex = ''
+    if (!action) return this.glideHome(drag, ghost, settle)
+    const top = this.root.querySelector<HTMLElement>('[data-discard] .is-top .card')?.getBoundingClientRect()
+    const own = ghost.firstElementChild!.getBoundingClientRect()
+    if (top) await this.glide(ghost, top.left, top.top, 0, top.width / (own.width / 1.06), motion.flyDuration * 0.8)
+    this.dropOrigin = { cardId: drag.cardId, rect: top ?? ghost.firstElementChild!.getBoundingClientRect() }
+    settle()
+    this.send(action)
+    setTimeout(() => (this.dropOrigin = null), 2000)
+  }
+
+  // Moves the dragged card somewhere with the game's own easing
+  private glide(ghost: HTMLElement, left: number, top: number, _rotate: number, scale: number, duration: number): Promise<void> {
+    if (reducedMotion()) return Promise.resolve()
+    const lift = ghost.querySelector<HTMLElement>('.drag-lift')!
+    const tilt = ghost.querySelector<HTMLElement>('.drag-tilt')!
+    const shadow = ghost.querySelector<HTMLElement>('.drag-shadow')!
+    const from = ghost.style.transform
+    const to = `translate(${left}px, ${top}px)`
+    ghost.style.transform = to
+    const tiltFrom = tilt.style.transform || 'perspective(600px) rotateX(0deg) rotateY(0deg)'
+    const flat = 'perspective(600px) rotateX(0deg) rotateY(0deg)'
+    tilt.style.transform = flat
+    lift.getAnimations().forEach((a) => a.cancel())
+    const options = { duration, easing: motion.ease }
+    return Promise.all([
+      ghost.animate([{ transform: from }, { transform: to }], options).finished,
+      tilt.animate([{ transform: tiltFrom }, { transform: flat }], options).finished,
+      lift.animate([{ transform: 'scale(1.06)' }, { transform: `scale(${scale})` }], { ...options, fill: 'forwards' }).finished,
+      shadow.animate([{ opacity: 1 }, { opacity: 0 }], { ...options, fill: 'forwards' }).finished,
+    ]).then(() => undefined, () => undefined)
+  }
+
 
   // Your cards leave the pile face down one at a time and turn over as they land
   private deal(): void {
@@ -733,7 +993,7 @@ export class TableScreen implements Screen {
           notes.push(`Stacked to +${event.total}`)
           break
         case 'colour':
-          if (event.playerId !== this.me) notes.push(`${this.name(event.playerId)} picked ${COLOUR_NAME[event.colour].toLowerCase()}`)
+          if (event.playerId !== this.me) notes.push(`${this.name(event.playerId)} picked ${COLOUR_NAME[event.colour]}`)
           break
         case 'call':
           sounds.add('call')
@@ -782,9 +1042,9 @@ export class TableScreen implements Screen {
       case 'start':
         return 'New round'
       case 'play':
-        return `${who(event.playerId)} played ${cardLabel(event.card).toLowerCase()}${event.jumpIn ? ' · jump-in' : ''}`
+        return `${who(event.playerId)} played ${isWild(event.card) ? cardLabel(event.card).toLowerCase() : cardLabel(event.card)}${event.jumpIn ? ' · jump-in' : ''}`
       case 'colour':
-        return `${who(event.playerId)} picked ${COLOUR_NAME[event.colour].toLowerCase()}`
+        return `${who(event.playerId)} picked ${COLOUR_NAME[event.colour]}`
       case 'draw':
         if (event.reason === 'turn') return `${who(event.playerId)} drew ${event.count === 1 ? 'a card' : `${event.count} cards`}`
         if (event.reason === 'penalty') return `${who(event.playerId)} took ${event.count}`

@@ -6,6 +6,7 @@ import { cleanRoomCode, newRoomCode, PROTOCOL, readClientMessage } from './proto
 import { RoomClient, type ClientStatus } from './room-client'
 import { RoomHost } from './room-host'
 import { MemoryNetwork } from './transport'
+import { sanitizeAvatar } from '../ui/avatar'
 
 const flush = async (times = 20) => {
   for (let i = 0; i < times; i++) await Promise.resolve()
@@ -164,6 +165,26 @@ describe('reactions', () => {
     expect(seenByHost.sort()).toEqual([`${meera}:bravo`, 'host:gg'].sort())
     expect(seenByB.sort()).toEqual([`${meera}:bravo`, 'host:gg'].sort())
     expect(readClientMessage({ t: 'react', reaction: 'shout' })).toBeNull()
+    host.close()
+  })
+})
+
+describe('looks', () => {
+  it('reads old and new avatar codes and lets players change their look in the lobby', async () => {
+    expect(sanitizeAvatar('circle-teal')).toBe('circle-teal-smile-none')
+    expect(sanitizeAvatar('diamond-plum-cool-headphones')).toBe('diamond-plum-cool-headphones')
+    expect(sanitizeAvatar('hexagon-teal')).toBeNull()
+    expect(sanitizeAvatar('circle-teal-smile-jetpack')).toBeNull()
+
+    const network = new MemoryNetwork()
+    const host = makeHost(network)
+    const a = join(network, 'a', 'Meera')
+    await flush()
+    a.updateLook('triangle-rani-wink-crown')
+    host.setLook('square-sage-grin-cap')
+    await flush()
+
+    expect(host.lobby.seats.map((s) => s.avatar)).toEqual(['square-sage-grin-cap', 'triangle-rani-wink-crown'])
     host.close()
   })
 })

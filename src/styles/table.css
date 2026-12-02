@@ -501,3 +501,29 @@
 .support { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .support svg { width: 15px; height: 15px; color: var(--rani); }
 .support--results { align-self: center; margin-top: 4px; font-size: 13px; text-decoration: none; }
+
+/* ─── Drag and drop ─── */
+.hand__card, .pile--draw { touch-action: none; -webkit-user-select: none; user-select: none; }
+.hand__card.is-dragged { opacity: 0.25; }
+.pile--draw.is-dragged .card { opacity: 0.6; }
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; will-change: transform; transform-origin: 50% 30%; }
+.drag-ghost .card { --w: var(--ghost-w, 80px); box-shadow: 0 0 0 2px var(--card-rim); }
+.drag-lift { transform-origin: 0 0; }
+.drag-tilt { position: relative; transform-style: preserve-3d; will-change: transform; }
+/* A soft sheen, like a lamp above the table catching the card as it turns */
+.drag-sheen { position: absolute; inset: 0; border-radius: calc(var(--ghost-w, 80px) / 7.5 * 0.875); overflow: hidden; pointer-events: none; }
+.drag-sheen::before { content: ''; position: absolute; inset: 0 -60%; background: linear-gradient(115deg, rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0.09) 50%, rgba(255, 255, 255, 0) 62%); transform: translateX(var(--sheen, 0)); }
+.drag-shadow { position: absolute; left: 0; top: 0; z-index: -1; border-radius: calc(var(--ghost-w, 80px) / 7.5 * 0.875); background: rgba(10, 8, 25, 0.5); filter: blur(12px); pointer-events: none; animation: shadow-in 200ms var(--ease) both; }
+@keyframes shadow-in { from { opacity: 0; } }
+.pile--discard { transition: transform var(--dur) var(--ease); }
+.pile--discard.is-drop-target { transform: scale(1.06); }
+.pile--discard.is-drop-target .pile__card.is-top .card { box-shadow: 0 0 0 3px var(--table), 0 0 0 6px var(--ink); }
+.hand.is-drop-target { filter: none; }
+.hand.is-drop-target::before { content: ''; position: absolute; inset: 10px -6px -6px; border-radius: 18px; background: color-mix(in srgb, var(--ink) 8%, transparent); pointer-events: none; }
+.hand { position: relative; }
+
+/* Cards cast a soft shadow on the table and on each other, so the hand and piles have depth */
+.hand__card .card { box-shadow: 0 0 0 2px var(--card-rim), 0 6px 14px rgba(8, 6, 20, 0.3); }
+.pile__card.is-top .card, .pile--draw .card { box-shadow: 0 0 0 2px var(--card-rim), 0 10px 22px rgba(8, 6, 20, 0.32); }
+.pile--draw.is-live .card { box-shadow: 0 0 0 3px var(--table), 0 0 0 5px var(--ink), 0 10px 22px rgba(8, 6, 20, 0.32); }
+.ghost .card { box-shadow: 0 8px 18px rgba(8, 6, 20, 0.3); }

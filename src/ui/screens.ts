@@ -1,6 +1,8 @@
 import type { Rules } from '../engine/rules'
 import { audio } from './audio'
 import { avatarHTML } from './avatar'
+import { shapeHTML } from './cards'
+import { openLookSheet } from './look'
 import { $, el, esc } from './dom'
 import { prefs, savePrefs, type Settings } from './storage'
 import { applyTheme } from './theme'
@@ -29,21 +31,21 @@ export function homeScreen(actions: HomeActions): Screen {
       </header>
       <div class="home__brand">
         <div class="home__mark" aria-hidden="true">
-          <span class="glyph glyph--marigold shape-circle"></span><span class="glyph glyph--rani shape-triangle"></span>
-          <span class="glyph glyph--indigo shape-diamond"></span><span class="glyph glyph--teal shape-square"></span>
+          ${shapeHTML('marigold')}${shapeHTML('rani')}
+          ${shapeHTML('teal')}${shapeHTML('indigo')}
         </div>
         <h1 class="home__name" data-act="name">rangla</h1>
         <p class="home__tag">A colourful card game for friends</p>
       </div>
 
       <div class="home__form">
-        <label class="field">
-          <span class="field__label">Your name</span>
+        <div class="field">
+          <span class="field__label" id="name-label">Your name</span>
           <span class="field__row">
-            ${avatarHTML(prefs.avatar)}
-            <input class="field__input" name="name" maxlength="16" autocomplete="nickname" value="${esc(prefs.name)}" />
+            <button type="button" class="avatar-edit" data-act="look" aria-label="Change your look">${avatarHTML(prefs.avatar)}<span class="avatar-edit__badge">${PENCIL}</span></button>
+            <input class="field__input" name="name" aria-labelledby="name-label" maxlength="16" autocomplete="nickname" value="${esc(prefs.name)}" />
           </span>
-        </label>
+        </div>
         ${actions.resume ? '<button class="btn btn--primary" data-act="resume">Continue last game</button>' : ''}
         <button class="btn ${actions.resume ? '' : 'btn--primary'}" data-act="solo">${actions.resume ? 'New solo game' : 'Play solo'}</button>
         <button class="btn" data-act="friends">Play with friends</button>
@@ -72,6 +74,14 @@ export function homeScreen(actions: HomeActions): Screen {
       actions.resume()
     }
     if (act === 'settings') actions.settings()
+    if (act === 'look') {
+      event.preventDefault()
+      openLookSheet(prefs.avatar, (code) => {
+        prefs.avatar = code
+        savePrefs()
+        root.querySelector('.avatar-edit')!.innerHTML = `${avatarHTML(code)}<span class="avatar-edit__badge">${PENCIL}</span>`
+      })
+    }
     if (act === 'friends') {
       keepName()
       actions.friends()
@@ -302,6 +312,8 @@ export function settingsScreen(actions: { back: () => void }): Screen {
 }
 
 // Donations go through GitHub Sponsors · no fees on personal sponsorships
+export const PENCIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>'
+
 export const SUPPORT_URL = 'https://github.com/sponsors/paraminder-dhiman'
 export const HEART = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>'
 

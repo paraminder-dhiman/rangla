@@ -57,8 +57,16 @@ export function cardPoints(card: Card): number {
   return 20
 }
 
+// The names players see · each colour with an Indian touch
+export const COLOUR_LABEL: Record<Colour, string> = {
+  marigold: 'Haldi Yellow',
+  rani: 'Rani Pink',
+  teal: 'Neem Green',
+  indigo: 'Jamun Purple',
+}
+
 export function cardLabel(card: Card): string {
-  const colour = card.colour ? card.colour[0].toUpperCase() + card.colour.slice(1) + ' ' : ''
+  const colour = card.colour ? COLOUR_LABEL[card.colour] + ' ' : ''
   switch (card.kind) {
     case 'number':
       return `${colour}${card.value}`

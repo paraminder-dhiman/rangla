@@ -326,3 +326,45 @@
 .lobby .group:empty, .lobby .setup__start:empty, .lobby [hidden] { display: none; }
 .about { margin: 8px 0 24px; text-align: center; font-size: 13px; line-height: 1.6; color: var(--muted); }
 .about a { color: inherit; }
+
+/* Your look · avatar editor */
+.look { gap: 6px; }
+.look__head { position: relative; display: flex; justify-content: center; align-items: center; }
+.look__head .btn { position: absolute; right: -8px; top: -8px; }
+.look__preview { display: flex; justify-content: center; margin: 4px 0 8px; }
+.look__preview .avatar { width: 112px; height: 112px; }
+.look__title { margin: 10px 2px 4px; font-size: 13px; font-weight: 400; color: var(--muted); }
+.look__row { display: flex; flex-wrap: wrap; gap: 6px; }
+.look__option { width: 40px; height: 40px; padding: 4px; border: none; border-radius: 22px; background: var(--surface); display: grid; place-items: center; transition: box-shadow var(--dur-fast) var(--ease); }
+.look__option .avatar, .look__swatch { width: 33px; height: 33px; border-radius: 50%; display: block; }
+.look__option.is-on { box-shadow: 0 0 0 2px var(--table), 0 0 0 4px var(--ink); }
+.look .btn--primary { margin-top: 14px; }
+
+/* The avatar on home · tap it to change your look */
+.avatar-edit { position: relative; flex: none; width: 48px; height: 48px; padding: 0; border: none; background: none; border-radius: 50%; }
+.avatar-edit .avatar { width: 48px; height: 48px; }
+.avatar-edit__badge { position: absolute; right: -3px; bottom: -3px; width: 20px; height: 20px; border-radius: 10px; background: var(--ink); color: var(--on-ink); display: grid; place-items: center; box-shadow: 0 0 0 2px var(--table); }
+.avatar-edit__badge svg { width: 11px; height: 11px; }
+.player__avatar--me { position: relative; padding: 0; border: none; background: none; border-radius: 50%; }
+.player__avatar--me .avatar-edit__badge { width: 16px; height: 16px; right: -4px; bottom: -4px; }
+.player__avatar--me .avatar-edit__badge svg { width: 9px; height: 9px; }
+.player__avatar .avatar { width: 100%; height: 100%; }
+
+/* ─── Big screens · menus, sheets and the avatar editor scale up instead of sitting small in the middle ─── */
+@media (min-width: 900px) and (min-height: 560px) {
+  .look { max-width: 760px; display: grid; grid-template-columns: 220px minmax(0, 1fr); grid-template-areas: 'head head' 'preview rows' 'done done'; column-gap: 28px; }
+  .look__head { grid-area: head; }
+  .look__preview { grid-area: preview; align-items: center; margin: 0; }
+  .look__preview .avatar { width: 200px; height: 200px; }
+  .look [data-rows] { grid-area: rows; }
+  .look .btn--primary { grid-area: done; }
+  .look__option { width: 52px; height: 52px; }
+  .look__option .avatar, .look__swatch { width: 44px; height: 44px; }
+  .look__row { gap: 8px; }
+}
+@media (min-width: 1200px) and (min-height: 760px) {
+  .screen:not(.table), .sheet { zoom: 1.2; }
+}
+@media (min-width: 1600px) and (min-height: 1000px) {
+  .screen:not(.table), .sheet { zoom: 1.4; }
+}

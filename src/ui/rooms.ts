@@ -3,7 +3,8 @@ import { MAX_SEATS, cleanRoomCode, type LobbyState } from '../net/protocol'
 import type { ClientStatus } from '../net/room-client'
 import { avatarHTML } from './avatar'
 import { $, el, esc } from './dom'
-import { BACK, bindRules, rulesHTML, select, type Screen } from './screens'
+import { BACK, bindRules, PENCIL, rulesHTML, select, type Screen } from './screens'
+import { openLookSheet } from './look'
 
 const SHARE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></svg>'
 const COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>'
@@ -70,6 +71,8 @@ export interface LobbyControls {
   myId: () => string | null
   link: string
   leave: () => void
+  changeLook: (code: string) => void
+  myLook: () => string
   // Host only
   rules?: Rules
   addBot?: () => void
@@ -165,9 +168,12 @@ export class LobbyScreen implements Screen {
       .map((s) => {
         const tags = [s.isHost ? 'Host' : '', s.id === me ? 'You' : '', s.isBot ? 'Bot' : '', !s.connected && !s.isBot ? 'Reconnecting' : ''].filter(Boolean)
         const removable = host && !s.isHost
+        const mine = s.id === me
         return `
           <div class="player">
-            <span class="player__avatar">${avatarHTML(s.avatar)}</span>
+            ${mine
+              ? `<button class="player__avatar player__avatar--me" data-act="look" aria-label="Change your look">${avatarHTML(s.avatar)}<span class="avatar-edit__badge">${PENCIL}</span></button>`
+              : `<span class="player__avatar">${avatarHTML(s.avatar)}</span>`}
             <span class="player__name">${esc(s.name)}</span>
             ${tags.map((t) => `<span class="tag">${t}</span>`).join('')}
             ${removable ? `<button class="icon-btn icon-btn--small" data-remove="${s.id}" aria-label="Remove ${esc(s.name)}">${REMOVE}</button>` : ''}
@@ -214,6 +220,7 @@ export class LobbyScreen implements Screen {
 
     const act = target.closest<HTMLElement>('[data-act]')?.dataset.act
     if (act === 'leave') this.controls.leave()
+    if (act === 'look') openLookSheet(this.controls.myLook(), (code) => this.controls.changeLook(code))
     if (act === 'bot') this.controls.addBot?.()
     if (act === 'start' && target.closest('[aria-disabled="true"]') === null) this.controls.start?.()
     if (act === 'copy') {

@@ -1,4 +1,5 @@
-import { backHTML } from './cards'
+import { COLOURS } from '../engine/cards'
+import { backHTML, shapeHTML } from './cards'
 import { el, reducedMotion } from './dom'
 import { motion } from './motion'
 
@@ -129,11 +130,8 @@ export function banner(host: HTMLElement, text: string): void {
 // The win burst · the four shapes scatter from the middle of the table
 export function burst(origin: DOMRect | undefined): void {
   if (!origin || reducedMotion()) return
-  const colours = ['marigold', 'rani', 'teal', 'indigo']
-  const shapes = ['circle', 'triangle', 'square', 'diamond']
   for (let i = 0; i < 28; i++) {
-    const pick = i % 4
-    const piece = el(`<span class="confetti glyph--${colours[pick]} shape-${shapes[pick]}"></span>`)
+    const piece = el(`<span class="confetti">${shapeHTML(COLOURS[i % 4])}</span>`)
     piece.style.left = `${origin.left + origin.width / 2}px`
     piece.style.top = `${origin.top + origin.height / 2}px`
     document.body.append(piece)

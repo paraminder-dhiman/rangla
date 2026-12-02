@@ -66,7 +66,7 @@ export function readClientMessage(data: unknown): ClientMessage | null {
       v: m.v,
       clientId: m.clientId,
       name: typeof m.name === 'string' ? cleanName(m.name) : 'Player',
-      avatar: typeof m.avatar === 'string' ? m.avatar.slice(0, 32) : '',
+      avatar: typeof m.avatar === 'string' ? m.avatar.slice(0, 48) : '',
     }
   }
   if (m.t === 'act' && typeof m.action === 'object' && m.action !== null) {

@@ -23,7 +23,7 @@ export interface ClientIdentity {
 export class RoomClient {
   readonly code: string
   private readonly transport: Transport
-  private readonly me: ClientIdentity
+  private me: ClientIdentity
   private host: string | null = null
   private seatId: string | null = null
   private lastLobby: LobbyState | null = null
@@ -82,6 +82,12 @@ export class RoomClient {
   onGameStart(listener: () => void): () => void {
     this.gameStartListeners.add(listener)
     return () => this.gameStartListeners.delete(listener)
+  }
+
+  // Changing your look in the lobby · the host treats a repeat hello as an update
+  updateLook(avatar: string): void {
+    this.me.avatar = avatar
+    if (this.host) this.hello(this.host)
   }
 
   leave(): void {
