@@ -43,7 +43,55 @@ export async function setupBackButton(root: HTMLElement): Promise<void> {
 export async function registerServiceWorker(): Promise<void> {
   if (isNative || !('serviceWorker' in navigator) || import.meta.env.DEV) return
   const { registerSW } = await import('virtual:pwa-register')
-  registerSW({ immediate: true })
+  let registration: ServiceWorkerRegistration | undefined
+  registerSW({
+    immediate: true,
+    onRegisteredSW: (_url, reg) => {
+      registration = reg
+    },
+  })
+
+  // Look for a new version on launch, whenever the game comes back to the screen, and every half hour
+  const check = async () => {
+    try {
+      const response = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' })
+      const { version } = (await response.json()) as { version?: string }
+      if (!version || version === __APP_VERSION__) return
+      await registration?.update().catch(() => undefined)
+      offerUpdate(version)
+    } catch {
+      // Offline, or the file isn't there · try again later
+    }
+  }
+  void check()
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void check()
+  })
+  setInterval(() => void check(), 30 * 60 * 1000)
+}
+
+// Updates straight away from the menus · during a game it waits for a tap, so nobody loses their round
+function offerUpdate(version: string): void {
+  const inGame = document.querySelector('.table')
+  if (!inGame) return void applyUpdate()
+  if (document.querySelector('.update-pill')) return
+  const pill = document.createElement('button')
+  pill.className = 'update-pill'
+  pill.textContent = `Rangla ${version} is ready · tap to update`
+  pill.addEventListener('click', () => void applyUpdate())
+  document.body.append(pill)
+}
+
+// Clears the old offline copy so the next load comes fresh from the web
+async function applyUpdate(): Promise<void> {
+  try {
+    const keys = await caches.keys()
+    await Promise.all(keys.filter((k) => k.includes('workbox') || k.includes('precache')).map((k) => caches.delete(k)))
+    const regs = await navigator.serviceWorker.getRegistrations()
+    await Promise.all(regs.map((r) => r.update().catch(() => undefined)))
+  } finally {
+    location.reload()
+  }
 }
 
 // A short buzz · the Haptics plugin in the apps, the Vibration API on Android browsers (iPhone browsers have neither)

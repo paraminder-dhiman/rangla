@@ -17,6 +17,13 @@ export default defineConfig({
     target: 'es2020',
   },
   plugins: [
+    // version.json · a tiny file the game checks to notice a newer version, never cached by the offline helper
+    {
+      name: 'rangla-version',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version: pkg.version }) })
+      },
+    },
     // Makes the website installable (Add to Home Screen) and playable offline against bots
     VitePWA({
       registerType: 'autoUpdate',
@@ -40,6 +47,10 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Take over as soon as a new version downloads, instead of waiting for every tab to close · iPhones rarely close tabs
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,woff2,png,svg}'],
         navigateFallback: 'index.html',
       },
