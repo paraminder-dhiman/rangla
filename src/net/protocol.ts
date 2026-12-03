@@ -94,6 +94,7 @@ export function readClientMessage(data: unknown): ClientMessage | null {
         if (typeof a.target === 'string') action.target = a.target
         return { t: 'act', action }
       }
+      case 'back':
       case 'draw':
       case 'pass':
       case 'callLast':

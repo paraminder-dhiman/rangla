@@ -671,3 +671,41 @@
   .hand__card.is-selected .card { transform: none; }
   .hand__card.is-selected .card::after { display: none; }
 }
+
+/* ─── 0.8 · Clarity ──────────────────────────────────────────── */
+
+/* Rules chip · what's switched on at this table */
+.table__meta { display: flex; justify-content: center; min-width: 0; padding: 0; text-align: center; }
+.rules-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.rules-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rules-chip svg { flex: none; width: 14px; height: 14px; color: var(--muted); }
+
+/* Next · a small tag on the avatar of whoever plays after the current player */
+.seat__avatar, .me__avatar { position: relative; }
+.next-tag { position: absolute; left: 50%; top: -4px; z-index: 2; translate: -50% 0; padding: 1px 6px; border-radius: 8px; background: var(--ink); color: var(--on-ink); font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; line-height: 14px; white-space: nowrap; pointer-events: none; }
+.me__avatar .next-tag { top: -12px; font-size: 8.5px; padding: 0 5px; }
+
+/* Away · a bot is playing for them */
+.seat.is-away .seat__avatar > .avatar { filter: grayscale(1) opacity(0.55); }
+.away-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+.away-tag svg { width: 12px; height: 12px; }
+.me__away { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); margin: 0 auto; width: max-content; max-width: 100%; padding: 8px 14px; border: 0; border-radius: 12px; background: var(--ink); color: var(--on-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; z-index: 5; }
+
+/* First-time tip · under the status line · on PC the centre is already positioned */
+@media not ((min-width: 900px) and (min-height: 560px)) { .centre { position: relative; } }
+.tip { position: absolute; left: 0; right: 0; z-index: 6; display: flex; align-items: flex-start; gap: 12px; margin: 0 auto; max-width: 420px; padding: 12px 14px; border-radius: 16px; background: var(--ink); color: var(--on-ink); font-size: 14px; line-height: 1.4; box-shadow: 0 10px 24px rgba(8, 6, 20, 0.28); animation: holi-tag-in 0.3s ease-out both; }
+.tip__text strong { display: block; margin-bottom: 2px; }
+.tip__new { flex: none; margin-top: 2px; padding: 2px 7px; border-radius: 7px; background: var(--rani); color: #fff; font-size: 10px; font-weight: 700; letter-spacing: 0.05em; }
+.tip__ok { flex: none; margin-left: auto; padding: 6px 12px; border: 0; border-radius: 10px; background: var(--marigold); color: #1b1530; font: inherit; font-weight: 700; cursor: pointer; }
+
+/* Pile history */
+.pile--discard { cursor: pointer; }
+.history { display: flex; flex-direction: column; gap: 2px; }
+.history__row { display: flex; align-items: center; gap: 12px; padding: 8px 6px; border-radius: 12px; }
+.history__row:first-child { background: var(--surface); }
+.history__card { flex: none; --card-w: 40px; }
+.history__card .card { box-shadow: 0 0 0 1.5px var(--card-rim); }
+.history__row .avatar { flex: none; width: 30px; height: 30px; }
+.history__who { display: flex; flex-direction: column; font-size: 14px; }
+.history__who span { color: var(--muted); font-size: 12.5px; }
+.me__head { position: relative; }

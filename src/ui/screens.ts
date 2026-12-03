@@ -8,6 +8,8 @@ import { openLookSheet } from './look'
 import { $, el, esc } from './dom'
 import { prefs, savePrefs, type Settings } from './storage'
 import { applyTheme } from './theme'
+import { clearRejoin, dismissInstall, installDismissed, loadStats, type RejoinRecord } from './progress'
+import { installKind, promptInstall } from './native'
 
 export interface Screen {
   root: HTMLElement
@@ -23,6 +25,70 @@ export interface HomeActions {
   friends: () => void
   settings: () => void
   tune: () => void
+  // A room game that may still be going · joins it again with the same seat
+  rejoin?: { record: RejoinRecord; go: () => void } | null
+}
+
+const CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+
+// "Meera's room · ABC234" · back into a room game that may still be going
+function rejoinHTML(record: RejoinRecord): string {
+  return `
+    <div class="rejoin">
+      ${avatarHTML(record.hostAvatar)}
+      <span class="rejoin__text">${esc(record.hostName)}’s room · ${esc(record.code)}<span>Your game may still be going</span></span>
+      <button class="btn rejoin__go" data-act="rejoin">Rejoin</button>
+      <button class="rejoin__x" data-act="rejoin-no" aria-label="Forget this room">${CROSS}</button>
+    </div>`
+}
+
+// Your stats · kept only on this device
+function openStats(): void {
+  const s = loadStats()
+  const rate = s.games ? Math.round((s.wins / s.games) * 100) : 0
+  const sheet = el(`
+    <div class="overlay" role="dialog" aria-modal="true" aria-label="Your stats">
+      <div class="sheet">
+        <h2 class="sheet__title">Your stats</h2>
+        <div class="stats">
+          <div class="stat"><b>${s.games}</b><span>Games played</span></div>
+          <div class="stat"><b>${s.wins}</b><span>Wins · ${rate}%</span></div>
+          <div class="stat"><b>${s.best}</b><span>Best win streak</span></div>
+          <div class="stat"><b>${s.streak}</b><span>Current streak</span></div>
+          ${s.recent.length ? `<div class="stat stat--wide"><span>Last ${s.recent.length} ${s.recent.length === 1 ? 'game' : 'games'}</span><span class="stat__bars" aria-label="${s.recent.filter(Boolean).length} wins">${s.recent.map((w) => `<i class="${w ? 'is-win' : ''}"></i>`).join('')}</span></div>` : ''}
+          <div class="stat"><b>${s.runs}</b><span>Rangoli runs played</span></div>
+          <div class="stat"><b>${s.jodiWins}</b><span>Jodi wins</span></div>
+        </div>
+        <p class="overlay__text">Kept only on this device</p>
+        <button class="btn btn--primary" data-done>Close</button>
+      </div>
+    </div>`)
+  sheet.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement
+    if (target === sheet || target.closest('[data-done]')) sheet.remove()
+  })
+  document.body.append(sheet)
+}
+
+// Safari has no install button · three steps instead
+function openIosInstall(): void {
+  const sheet = el(`
+    <div class="overlay" role="dialog" aria-modal="true" aria-label="Add Rangla to your home screen">
+      <div class="sheet">
+        <h2 class="sheet__title">Add Rangla to your home screen</h2>
+        <ol class="ios-steps">
+          <li><i>1</i>Tap the Share button at the bottom of Safari</li>
+          <li><i>2</i>Scroll down and tap “Add to Home Screen”</li>
+          <li><i>3</i>Tap Add · Rangla opens like an app, and updates arrive on their own</li>
+        </ol>
+        <button class="btn btn--primary" data-done>Got it</button>
+      </div>
+    </div>`)
+  sheet.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement
+    if (target === sheet || target.closest('[data-done]')) sheet.remove()
+  })
+  document.body.append(sheet)
 }
 
 // The fan of cards beside the name on wide screens
@@ -40,6 +106,7 @@ export function homeScreen(actions: HomeActions): Screen {
       <header class="home__top">
         <button class="icon-btn" data-act="settings" aria-label="Settings">${GEAR}</button>
       </header>
+      ${actions.rejoin ? rejoinHTML(actions.rejoin.record) : ''}
       <div class="home__brand">
         <div class="home__mark" aria-hidden="true">
           ${shapeHTML('marigold')}${shapeHTML('rani')}
@@ -62,6 +129,8 @@ export function homeScreen(actions: HomeActions): Screen {
         <button class="btn ${actions.resume ? '' : 'btn--primary'}" data-act="solo">${actions.resume ? 'New solo game' : 'Play solo'}</button>
         <button class="btn" data-act="friends">Play with friends</button>
         <button class="btn btn--ghost home__howto" data-act="howto">How to play</button>
+        <div data-stats></div>
+        <div data-install></div>
       </div>
     </main>
   `)
@@ -72,6 +141,22 @@ export function homeScreen(actions: HomeActions): Screen {
     savePrefs()
   }
   input.addEventListener('change', keepName)
+
+  // Your stats in one quiet line, once you've played a round
+  const stats = loadStats()
+  if (stats.games > 0) {
+    root.querySelector('[data-stats]')!.innerHTML = `<button class="stats-row" data-act="stats"><b>${stats.games}</b> ${stats.games === 1 ? 'game' : 'games'} · <b>${stats.wins}</b> ${stats.wins === 1 ? 'win' : 'wins'} · best streak <b>${stats.best}</b></button>`
+  }
+
+  // The install hint · only on the website, and only until it's dismissed
+  const paintInstall = () => {
+    const kind = installDismissed() ? null : installKind()
+    root.querySelector('[data-install]')!.innerHTML = kind
+      ? `<div class="install"><img src="./icons/icon-192.png" alt="" /><span>Add Rangla to your home screen</span><button class="btn btn--small" data-act="install">${kind === 'ios' ? 'How' : 'Install'}</button><button class="install__x" data-act="install-no" aria-label="Dismiss">${CROSS}</button></div>`
+      : ''
+  }
+  paintInstall()
+  window.addEventListener('rangla-installable', paintInstall)
 
   let nameTaps = 0
   let tapTimer: ReturnType<typeof setTimeout> | null = null
@@ -88,6 +173,23 @@ export function homeScreen(actions: HomeActions): Screen {
     }
     if (act === 'settings') actions.settings()
     if (act === 'howto') openHowTo()
+    if (act === 'rejoin' && actions.rejoin) {
+      keepName()
+      actions.rejoin.go()
+    }
+    if (act === 'rejoin-no') {
+      clearRejoin()
+      root.querySelector('.rejoin')?.remove()
+    }
+    if (act === 'stats') openStats()
+    if (act === 'install') {
+      if (installKind() === 'ios') openIosInstall()
+      else void promptInstall().then(paintInstall)
+    }
+    if (act === 'install-no') {
+      dismissInstall()
+      paintInstall()
+    }
     if (act === 'look') {
       event.preventDefault()
       openLookSheet(prefs.avatar, (code) => {

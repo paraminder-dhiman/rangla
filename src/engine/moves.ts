@@ -12,6 +12,8 @@ export type Action =
   | { type: 'challenge' }
   | { type: 'holiPass'; cardId: number }
   | { type: 'playMany'; cardIds: number[]; target?: string }
+  // Back from being away · handled by the host, not the rules
+  | { type: 'back' }
 
 export type MoveResult = { ok: true } | { ok: false; reason: string }
 
@@ -133,6 +135,8 @@ function runAction(state: GameState, playerId: string, action: Action): MoveResu
       return holiPick(state, playerId, action.cardId)
     case 'playMany':
       return playMany(state, playerId, action.cardIds, action.target)
+    case 'back':
+      return OK
   }
 }
 

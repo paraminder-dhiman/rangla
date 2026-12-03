@@ -5,6 +5,42 @@ export const WEB_HOME = 'https://paraminder-dhiman.github.io/rangla/'
 
 export const isNative = Capacitor.isNativePlatform()
 
+// ─── Install hint · website only ─────────────────────────────────
+
+interface InstallPrompt extends Event {
+  prompt(): Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+
+let installEvent: InstallPrompt | null = null
+if (!isNative && typeof window !== 'undefined') {
+  // Chrome offers this when the site can be installed · keep it for the Install button
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault()
+    installEvent = event as InstallPrompt
+    window.dispatchEvent(new Event('rangla-installable'))
+  })
+  window.addEventListener('appinstalled', () => (installEvent = null))
+}
+
+const standalone = () =>
+  window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
+
+// How Rangla can be added to the home screen here · a real button on Android, a guide on iPhone, or nothing
+export function installKind(): 'prompt' | 'ios' | null {
+  if (isNative || standalone()) return null
+  if (installEvent) return 'prompt'
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  return ios ? 'ios' : null
+}
+
+export async function promptInstall(): Promise<void> {
+  const event = installEvent
+  if (!event) return
+  installEvent = null
+  await event.prompt()
+}
+
 // The base for room links · the app's own address (https://localhost) means nothing to a friend
 export function shareBase(): string {
   return isNative || !location.protocol.startsWith('http') ? WEB_HOME : location.href

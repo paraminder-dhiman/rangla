@@ -1,4 +1,5 @@
 import type { Card } from '../engine/cards'
+import type { Rules } from '../engine/rules'
 import { backHTML, cardHTML } from './cards'
 import { el } from './dom'
 
@@ -159,4 +160,63 @@ export function openHowTo(tab: Tab = 'basics', rule?: string): void {
     item?.classList.add('is-focus')
     item?.scrollIntoView({ block: 'center' })
   }
+}
+
+// The Rangla rules switched on at a table, in the order they appear in How to play
+export function activeRangla(rules: Rules, jodi: boolean): { key: string; short: string }[] {
+  const on: { key: string; short: string }[] = []
+  if (rules.holi) on.push({ key: 'holi', short: 'Holi' })
+  if (jodi) on.push({ key: 'jodi', short: 'Jodi' })
+  if (rules.daya) on.push({ key: 'daya', short: `Daya ${rules.daya}` })
+  if (rules.fastTable) on.push({ key: 'fast', short: 'Fast' })
+  if (rules.rangoli) on.push({ key: 'rangoli', short: 'Runs' })
+  if (rules.pairs) on.push({ key: 'pairs', short: 'Pairs' })
+  return on
+}
+
+// Words for a rule as it's set at this table · Daya names its limit
+export function ruleEntry(key: string, rules?: Rules): { title: string; text: string; picture: string } | null {
+  const entry = [...RANGLA, ...BASICS].find((e) => e.key === key)
+  if (!entry) return null
+  const title = key === 'daya' && rules?.daya ? `Daya · out at ${rules.daya}` : entry.title
+  const text = key === 'daya' && rules?.daya ? `Hold ${rules.daya} cards and you’re out of the round · your cards go back into the deck.` : entry.text
+  return { title, text, picture: pictureHTML(entry) }
+}
+
+// "At this table" · only the Rangla rules in play, with a way through to every rule
+export function openTableRules(rules: Rules, jodi: boolean): void {
+  const on = activeRangla(rules, jodi)
+  if (!on.length) return openHowTo('basics')
+  const sheet = el(`
+    <div class="overlay" role="dialog" aria-modal="true" aria-label="Rules at this table">
+      <div class="sheet howto">
+        <h2 class="sheet__title">At this table</h2>
+        <p class="overlay__text">Classic rules, plus:</p>
+        <ul class="howto__list">${on
+          .map(({ key }) => {
+            const e = ruleEntry(key, rules)!
+            return `<li class="howto__item">${e.picture}<span class="howto__text"><strong>${e.title}</strong><span>${e.text}</span></span></li>`
+          })
+          .join('')}</ul>
+        <button class="btn btn--ghost" data-all>All rules</button>
+        <button class="btn btn--primary" data-done>Got it</button>
+      </div>
+    </div>`)
+  const close = () => {
+    window.removeEventListener('keydown', onKey)
+    sheet.remove()
+  }
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') close()
+  }
+  sheet.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement
+    if (target === sheet || target.closest('[data-done]')) return close()
+    if (target.closest('[data-all]')) {
+      close()
+      openHowTo('rangla')
+    }
+  })
+  window.addEventListener('keydown', onKey)
+  document.body.append(sheet)
 }

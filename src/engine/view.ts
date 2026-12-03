@@ -12,6 +12,7 @@ export interface PlayerSummary {
   calledLast: boolean
   team: number
   out: boolean
+  away: boolean
 }
 
 // A Holi card is being passed around
@@ -65,6 +66,7 @@ export function viewFor(state: GameState, playerId: string, sinceSeq = 0): Playe
       calledLast: p.calledLast,
       team: teamOf(state, p.id),
       out: !!p.out,
+      away: !!p.away,
     })),
     top: topCard(state),
     under: state.discardPile.slice(-3, -1),

@@ -159,7 +159,7 @@ export class RoomHost {
       if (seconds.some((s) => !s)) return false
       seats = [...firsts, ...seconds]
     }
-    this.game = new GameHost(seats, this.rules, { ...this.options.hostOptions(), label: `Room ${this.code}` })
+    this.game = new GameHost(seats, this.rules, { ...this.options.hostOptions(), label: `Room ${this.code}`, awayAfter: 2 })
     // Every reaction, from anyone or any bot, goes out to the whole table
     this.stopReactions = this.game.onReaction((from, reaction) => this.send({ t: 'react', from, reaction }))
     for (const seat of this.seats) if (!seat.isBot && !seat.isHost) this.attach(seat)

@@ -1,3 +1,5 @@
+import { activeRangla, openTableRules, ruleEntry } from './howto'
+import { markTip, recordRound, recordRun, tipSeen } from './progress'
 import { cardLabel, COLOURS, isWild, type Card, type Colour } from '../engine/cards'
 import { comboOrder, comboPossible, type Action } from '../engine/moves'
 import type { GameEvent } from '../engine/state'
@@ -26,6 +28,8 @@ const ICON_REACT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const ICON_SORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M4 12h7M4 17h4M17 5v14M14 16l3 3 3-3"/></svg>'
 // Gap between the cards of a run or a pair landing on the pile
 const COMBO_STEP = 120
+const RULES_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/></svg>'
+const BOT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01"/></svg>'
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 const ICON_CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 const COLOUR_ORDER: Record<string, number> = { marigold: 0, rani: 1, teal: 2, indigo: 3 }
@@ -128,7 +132,7 @@ export class TableScreen implements Screen {
             <div class="piles">
               <div class="direction" data-direction>${DIRECTION_RING}</div>
               <button class="pile pile--draw" data-act="draw" aria-label="Draw a card"></button>
-              <div class="pile pile--discard" data-discard></div>
+              <div class="pile pile--discard" data-discard role="button" tabindex="0" aria-label="Last cards played"></div>
             </div>
             <p class="status" data-status></p>
             <p class="toast" data-toast aria-live="polite"></p>
@@ -188,6 +192,7 @@ export class TableScreen implements Screen {
     this.deadline = update.deadline
 
     const events = update.view.events
+    this.record(events)
     if (events.some((e) => e.type === 'start')) this.log = []
     for (const event of events) {
       const line = this.describe(event)
@@ -203,10 +208,92 @@ export class TableScreen implements Screen {
     else this.animate(events, before)
 
     this.turnAlert(update.view)
+    this.tip(update.view)
 
     this.root.querySelector('.overlay--results')?.remove()
     if (this.resultsTimer) clearTimeout(this.resultsTimer)
     if (update.view.winner) this.resultsTimer = setTimeout(() => this.showResults(), 1400)
+  }
+
+  // Who plays after the current player · knocked out players are stepped over
+  private nextUp(view: PlayerView): string | null {
+    if (view.winner || view.holi) return null
+    const count = view.players.length
+    let index = view.players.findIndex((p) => p.id === view.turn)
+    for (let i = 0; i < count; i++) {
+      index = (((index + view.direction) % count) + count) % count
+      if (!view.players[index].out) break
+    }
+    const id = view.players[index].id
+    return id === view.turn ? null : id
+  }
+
+  // The last few cards played, with who played them and what they did
+  private history: { card: Card; playerId: string; note: string }[] = []
+
+  private record(events: GameEvent[]): void {
+    for (const event of events) {
+      if (event.type === 'start') this.history = []
+      if (event.type === 'play') this.history.unshift({ card: event.card, playerId: event.playerId, note: '' })
+      const latest = this.history[0]
+      if (!latest) continue
+      if (event.type === 'colour' && event.playerId === latest.playerId) latest.note = `picked ${COLOUR_NAME[event.colour]}`
+      if (event.type === 'skip') latest.note = `skipped ${this.name(event.playerId) === 'You' ? 'you' : this.name(event.playerId)}`
+      if (event.type === 'win' && !this.counted) {
+        this.counted = true
+        const view = this.view!
+        const winner = view.players.find((p) => p.id === event.playerId)
+        const mine = view.players.find((p) => p.id === this.me)
+        recordRound(!!winner && (winner.id === this.me || (view.jodi && winner.team === mine?.team)), view.jodi)
+      }
+      if (event.type === 'start') this.counted = false
+      if (event.type === 'combo' && event.kind === 'run' && event.playerId === this.me) recordRun()
+    }
+    this.history = this.history.slice(0, 5)
+  }
+  private counted = false
+
+  private openHistory(): void {
+    if (!this.history.length) return
+    const view = this.view!
+    const sheet = el(`
+      <div class="overlay" role="dialog" aria-modal="true" aria-label="Last cards played">
+        <div class="sheet">
+          <h2 class="sheet__title">Last ${this.history.length === 1 ? 'card' : `${this.history.length} cards`}</h2>
+          <div class="history">${this.history
+            .map((h) => {
+              const who = view.players.find((p) => p.id === h.playerId)
+              return `<div class="history__row"><span class="history__card">${cardHTML(h.card)}</span>${avatarHTML(who?.avatar ?? '')}<span class="history__who">${esc(this.name(h.playerId))}${h.note ? `<span>${esc(h.note)}</span>` : ''}</span></div>`
+            })
+            .join('')}</div>
+          <button class="btn btn--primary" data-done>Close</button>
+        </div>
+      </div>`)
+    sheet.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement
+      if (target === sheet || target.closest('[data-done]')) sheet.remove()
+    })
+    this.root.append(sheet)
+  }
+
+  // A one-time note the first time you sit at a table with a Rangla rule you haven't seen yet
+  private tip(view: PlayerView): void {
+    if (this.root.querySelector('.tip') || view.winner) return
+    const fresh = activeRangla(view.rules, view.jodi).find((r) => !tipSeen(r.key))
+    if (!fresh) return
+    const entry = ruleEntry(fresh.key, view.rules)
+    if (!entry) return
+    const tip = el(`<div class="tip" role="status"><span class="tip__new">NEW</span><span class="tip__text"><strong>${esc(entry.title)} is on at this table</strong>${esc(entry.text)}</span><button class="tip__ok" data-tip="${fresh.key}">Got it</button></div>`)
+    // Just under the status line, clear of your hand
+    $(this.root, '.centre').append(tip)
+    const place = () => {
+      const status = $(this.root, '[data-status]').getBoundingClientRect()
+      const parent = (tip.offsetParent ?? this.root).getBoundingClientRect()
+      tip.style.top = `${status.bottom - parent.top + 10}px`
+    }
+    place()
+    // Once the deal settles the status line may have moved
+    setTimeout(place, 600)
   }
 
   // A Holi card is out and you still have to pick a card to pass
@@ -264,6 +351,7 @@ export class TableScreen implements Screen {
     const seats = $(this.root, '[data-seats]')
     seats.classList.toggle('seats--crowded', others.length >= 6)
     const myTeam = view.players[meIndex].team
+    const next = this.nextUp(view)
     seats.innerHTML = others
       .map((p, i) => {
         // Evenly spaced across the width, lifted onto an arc so the middle seats sit highest
@@ -277,21 +365,26 @@ export class TableScreen implements Screen {
           ? `<span class="jodi-tag ${partner ? 'is-partner' : ''}">${partner ? 'Your jodi' : `Jodi ${this.jodiNumber(view, p.team)}`}</span>`
           : ''
         return `
-        <button class="seat ${isTurn ? 'is-turn' : ''} ${catchable ? 'is-catchable' : ''} ${partner ? 'is-partner' : ''} ${p.out ? 'is-out' : ''}" data-seat="${p.id}"
+        <button class="seat ${isTurn ? 'is-turn' : ''} ${catchable ? 'is-catchable' : ''} ${partner ? 'is-partner' : ''} ${p.out ? 'is-out' : ''} ${p.away ? 'is-away' : ''}" data-seat="${p.id}"
           style="--x: ${x.toFixed(1)}%; --y: ${y.toFixed(1)}%"
-          aria-label="${esc(p.name)} · ${p.out ? 'out' : `${p.count} cards`}${partner ? ' · your jodi' : ''}${catchable ? ' · tap to catch' : ''}">
-          <span class="seat__avatar">${avatarHTML(p.avatar)}${isTurn && this.deadline ? `<svg class="seat__ring" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.5" pathLength="100" style="animation-duration: ${Math.max(0, this.deadline - Date.now())}ms"/></svg>` : ''}</span>
+          aria-label="${esc(p.name)} · ${p.out ? 'out' : `${p.count} cards`}${p.away ? ' · away, a bot is playing' : ''}${partner ? ' · your jodi' : ''}${next === p.id ? ' · next' : ''}${catchable ? ' · tap to catch' : ''}">
+          <span class="seat__avatar">${next === p.id ? '<span class="next-tag" aria-hidden="true">NEXT</span>' : ''}${avatarHTML(p.avatar)}${isTurn && this.deadline ? `<svg class="seat__ring" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.5" pathLength="100" style="animation-duration: ${Math.max(0, this.deadline - Date.now())}ms"/></svg>` : ''}</span>
           <span class="seat__info">
             <span class="seat__name">${esc(p.name)}</span>
             <span class="seat__count">${p.out ? 'Out' : p.count}</span>
           </span>
           <span class="seat__fan" aria-hidden="true">${fan}</span>
+          ${p.away ? `<span class="away-tag">${BOT}Away</span>` : ''}
           ${jodi}
           ${p.calledLast && p.count === 1 ? '<span class="seat__badge">Last card</span>' : ''}
           ${catchable ? '<span class="seat__catch">Catch</span>' : ''}
         </button>`
       })
       .join('')
+
+    // What's switched on at this table · tap for the rules
+    const rules = activeRangla(view.rules, view.jodi)
+    $(this.root, '[data-meta]').innerHTML = `<button class="rules-chip" data-act="rules" aria-label="Rules at this table">${RULES_ICON}<span>${rules.length ? rules.map((r) => r.short).join(' · ') : 'Classic rules'}</span></button>`
 
     const drawPile = $(this.root, '.pile--draw')
     drawPile.innerHTML = `${backHTML()}<span class="pile__count">${view.drawCount}</span>`
@@ -310,11 +403,12 @@ export class TableScreen implements Screen {
     const me = view.players[meIndex]
     const calledBadge = me.calledLast && me.count === 1
     $(this.root, '[data-me-head]').innerHTML = `
-      <span class="me__avatar ${calledBadge ? 'is-called' : ''}">${avatarHTML(me.avatar)}${calledBadge ? '<span class="me__last">LAST</span>' : ''}</span>
+      <span class="me__avatar ${calledBadge ? 'is-called' : ''}">${next === this.me ? '<span class="next-tag" aria-hidden="true">NEXT</span>' : ''}${avatarHTML(me.avatar)}${calledBadge ? '<span class="me__last">LAST</span>' : ''}</span>
       <span class="me__name ${myTurn ? 'is-turn' : ''}">${esc(me.name)}</span>
       ${me.out ? '' : `<span class="seat__count me__count" aria-label="${me.count} ${me.count === 1 ? 'card' : 'cards'}">${me.count}</span>`}
       ${myTurn ? `<span class="turn-pill turn-pill--${view.currentColour}">Your turn</span>` : ''}
       ${view.catchable === this.me ? '<span class="me__warn">Call it before someone catches you</span>' : ''}
+      ${me.away ? '<button class="me__away" data-act="back">A bot is playing for you · tap to take back</button>' : ''}
       ${me.out ? '<span class="me__warn">You\'re out · Daya</span>' : ''}
       ${(myTurn || passing) && this.deadline ? `<span class="timer"><span style="animation-duration: ${Math.max(0, this.deadline - Date.now())}ms"></span></span>` : '<span class="me__spacer"></span>'}
       ${this.link.react ? `<button class="icon-btn icon-btn--small" data-act="react" aria-label="Send a reaction" aria-keyshortcuts="R" title="Reactions (R)">${ICON_REACT}</button>` : ''}
@@ -572,6 +666,17 @@ export class TableScreen implements Screen {
 
     const cardButton = target.closest<HTMLElement>('[data-card]')
     if (cardButton && cardButton.closest('[data-hand]')) return void this.tapCard(Number(cardButton.dataset.card), cardButton, this.touch)
+    const tipOk = target.closest<HTMLElement>('[data-tip]')
+    if (tipOk) {
+      markTip(tipOk.dataset.tip!)
+      tipOk.closest('.tip')?.remove()
+      if (this.view) this.tip(this.view)
+      return
+    }
+    if (target.closest('[data-act="rules"]') && this.view) return openTableRules(this.view.rules, this.view.jodi)
+    if (target.closest('[data-act="back"]')) return void this.link.dispatch(this.me, { type: 'back' })
+    if (target.closest('[data-discard]') && !this.suppressClick) return this.openHistory()
+
     // The combo button plays the lifted cards, so it runs before a tap elsewhere puts them down
     const combo = target.closest<HTMLElement>('[data-act="combo"]')
     if (combo) return combo.getAttribute('aria-disabled') === 'true' ? void shake(combo) : void this.playCombo()

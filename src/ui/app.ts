@@ -1,3 +1,4 @@
+import { clearRejoin, loadRejoin, saveRejoin } from './progress'
 import { buildDeck } from '../engine/cards'
 import type { Seat } from '../engine/state'
 import { GameHost, type HostOptions, type HostSnapshot } from '../game/host'
@@ -68,11 +69,13 @@ export function startApp(root: HTMLElement): void {
     leaveRoom()
     if (location.hash) history.replaceState(null, '', location.pathname + location.search)
     const saved = loadSavedGame<HostSnapshot>()
+    const rejoinable = loadRejoin()
     show(
       homeScreen({
         solo: setup,
         friends: () => friends(),
         resume: saved?.version === 1 ? () => resume(saved) : null,
+        rejoin: rejoinable ? { record: rejoinable, go: () => void joinRoom(rejoinable.code, rejoinable.clientId) } : null,
         settings: () => show(settingsScreen({ back: home })),
         tune,
       }),
@@ -164,7 +167,13 @@ export function startApp(root: HTMLElement): void {
     show({ root: lobby.root, dispose: stop })
   }
 
-  const joinRoom = async (code: string) => {
+  // Leaving a room on purpose forgets it · closing the app keeps it, so home can offer to rejoin
+  const leaveForGood = () => {
+    clearRejoin()
+    home()
+  }
+
+  const joinRoom = async (code: string, seatId = clientId()) => {
     leaveRoom()
     let transport
     try {
@@ -172,7 +181,13 @@ export function startApp(root: HTMLElement): void {
     } catch {
       return friends(code)
     }
-    const joined = new RoomClient(transport, code, { clientId: clientId(), name: prefs.name, avatar: prefs.avatar })
+    // A refresh after rejoining keeps the same seat
+    try {
+      sessionStorage.setItem('rangla.client', seatId)
+    } catch {
+      // Storage blocked · the seat just won't survive a refresh
+    }
+    const joined = new RoomClient(transport, code, { clientId: seatId, name: prefs.name, avatar: prefs.avatar })
     client = joined
     history.replaceState(null, '', `#/room/${code}`)
 
@@ -184,7 +199,7 @@ export function startApp(root: HTMLElement): void {
         isHost: false,
         myId: () => joined.myId,
         link: roomLink(code, shareBase()),
-        leave: home,
+        leave: leaveForGood,
         myLook: () => prefs.avatar,
         myName: () => prefs.name,
         changeLook: (look, name) => {
@@ -201,7 +216,7 @@ export function startApp(root: HTMLElement): void {
       if (playing || !joined.myId) return
       playing = true
       lobby = null
-      show(new TableScreen(joined.link(), joined.myId, home))
+      show(new TableScreen(joined.link(), joined.myId, leaveForGood))
     }
 
     showLobby()
@@ -212,6 +227,9 @@ export function startApp(root: HTMLElement): void {
         lobby?.showStatus(status)
       }),
       joined.onLobby((state) => {
+        // Remember the room and its host, so home can offer to rejoin if the app closes
+        const hostSeat = state.seats.find((s) => s.isHost)
+        if (hostSeat) saveRejoin({ code, clientId: seatId, hostName: hostSeat.name, hostAvatar: hostSeat.avatar, at: Date.now() })
         if (state.phase === 'lobby' && playing) showLobby()
         lobby?.setLobby(state)
       }),

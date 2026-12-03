@@ -1,3 +1,4 @@
+import qrcode from 'qrcode-generator'
 import { JODI_SIZES, type Rules } from '../engine/rules'
 import { MAX_SEATS, cleanRoomCode, type LobbyState } from '../net/protocol'
 import type { ClientStatus } from '../net/room-client'
@@ -5,6 +6,16 @@ import { avatarHTML } from './avatar'
 import { $, el, esc } from './dom'
 import { BACK, bindRules, PENCIL, rulesHTML, select, type Screen } from './screens'
 import { openLookSheet } from './look'
+
+const QR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 20.5h1M20.5 14v1"/></svg>'
+
+// The room link as a QR code · drawn here, so no network is needed
+function qrSVG(link: string): string {
+  const code = qrcode(0, 'M')
+  code.addData(link)
+  code.make()
+  return code.createSvgTag({ cellSize: 4, margin: 0, scalable: true })
+}
 
 const SHARE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></svg>'
 const COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>'
@@ -132,6 +143,11 @@ export class LobbyScreen implements Screen {
           <div class="code-card__actions">
             <button class="btn btn--small" data-act="copy">${COPY}<span>Copy link</span></button>
             ${'share' in navigator ? `<button class="btn btn--small" data-act="share">${SHARE}<span>Share</span></button>` : ''}
+            <button class="btn btn--small" data-act="qr" aria-expanded="false">${QR}<span>QR code</span></button>
+          </div>
+          <div class="qr" data-qr hidden>
+            <div class="qr__box">${qrSVG(controls.link)}</div>
+            <span>Scan with a phone camera to join</span>
           </div>
         </section>
 
@@ -245,6 +261,12 @@ export class LobbyScreen implements Screen {
 
   private async click(event: Event): Promise<void> {
     const target = event.target as HTMLElement
+    if (target.closest('[data-act="qr"]')) {
+      const box = $(this.root, '[data-qr]')
+      box.hidden = !box.hidden
+      target.closest('[data-act]')?.setAttribute('aria-expanded', String(!box.hidden))
+      return
+    }
     const remove = target.closest<HTMLElement>('[data-remove]')?.dataset.remove
     if (remove) return this.controls.remove?.(remove)
     const move = target.closest<HTMLElement>('[data-move]')?.dataset.move

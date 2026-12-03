@@ -7,6 +7,9 @@ import { createGame, type GameState, type Seat } from '../engine/state'
 import { roundPoints, viewFor, type PlayerView } from '../engine/view'
 import type { TableLink } from './link'
 
+// In rooms with no turn timer, a turn still ends after this long so nobody can stall the table
+const IDLE_SECONDS = 45
+
 export interface MatchInfo {
   round: number
   scores: Record<string, number>
@@ -39,6 +42,8 @@ export interface HostOptions {
   dealHold?: (players: number, handSize: number) => number
   // Whether bots send reactions now and then · read each time, so the setting applies straight away
   botReactions?: () => boolean
+  // Rooms only · after two missed turns a bot plays for that player until they act again
+  awayAfter?: number
 }
 
 type ReactionListener = (from: string, reaction: Reaction) => void
@@ -69,6 +74,7 @@ export class GameHost implements TableLink {
   private roundScored = false
   botSpeed: number
   match: MatchInfo
+  private readonly awayAfter: number
 
   constructor(seats: Seat[], rules: Rules, options: HostOptions = {}, snapshot?: HostSnapshot) {
     this.seats = seats
@@ -78,6 +84,7 @@ export class GameHost implements TableLink {
     this.dealHold = options.dealHold
     this.botReactions = options.botReactions
     this.label = options.label ?? 'Solo game'
+    this.awayAfter = options.awayAfter ?? 0
     if (snapshot) {
       this.match = snapshot.match
       this.state = snapshot.state
@@ -132,9 +139,46 @@ export class GameHost implements TableLink {
   }
 
   dispatch(playerId: string, action: Action): MoveResult {
+    // Anything a player does themselves means they're back
+    const player = this.state.players.find((p) => p.id === playerId)
+    if (player && !player.isBot && !this.acting) {
+      this.missed.delete(playerId)
+      if (player.away) {
+        player.away = false
+        if (action.type === 'back') {
+          this.changed()
+          return { ok: true }
+        }
+      }
+    }
+    if (action.type === 'back') return { ok: true }
     const result = applyAction(this.state, playerId, action)
     if (result.ok) this.changed()
     return result
+  }
+
+  // Missed turns per player, for Away · and whether the host itself is acting for someone
+  private missed = new Map<string, number>()
+  private acting = false
+
+  // Plays a move on a player's behalf without counting it as them being back
+  private actFor(task: () => void): void {
+    this.acting = true
+    try {
+      task()
+    } finally {
+      this.acting = false
+    }
+  }
+
+  // A human let their turn run out · two in a row and a bot takes over until they act
+  private missedTurn(playerId: string): void {
+    const limit = this.awayAfter
+    if (!limit) return
+    const count = (this.missed.get(playerId) ?? 0) + 1
+    this.missed.set(playerId, count)
+    const player = this.state.players.find((p) => p.id === playerId)
+    if (player && count >= limit) player.away = true
   }
 
   nextRound(): void {
@@ -298,14 +342,15 @@ export class GameHost implements TableLink {
       const waiting = holiWaiting(state)
       for (const id of waiting) {
         const player = state.players.find((p) => p.id === id)!
-        if (player.isBot) this.later((600 + Math.random() * 900) * this.botSpeed, () => this.dispatch(id, { type: 'holiPass', cardId: holiFallback(player.hand) }))
+        if (player.isBot || player.away) this.later((600 + Math.random() * 900) * this.botSpeed, () => this.actFor(() => this.dispatch(id, { type: 'holiPass', cardId: holiFallback(player.hand) })))
       }
-      if (waiting.some((id) => !this.isBot(id))) {
+      if (waiting.some((id) => !this.isBot(id) && !state.players.find((p) => p.id === id)?.away)) {
         const ms = (seconds || 20) * 1000
         this.deadline = Date.now() + ms
         this.later(ms, () => {
           for (const id of holiWaiting(this.state)) {
             const player = this.state.players.find((p) => p.id === id)!
+            if (!player.isBot) this.missedTurn(id)
             applyAction(this.state, id, { type: 'holiPass', cardId: holiFallback(player.hand) })
           }
           this.changed()
@@ -313,13 +358,21 @@ export class GameHost implements TableLink {
       }
     } else {
       const current = state.players[state.turn]
-      if (current.isBot) {
-        this.later(held + thinkTime(this.rules.botLevel, this.botSpeed), () => this.botTurn(current.id))
-      } else if (seconds > 0) {
-        const ms = seconds * 1000 + held
-        this.deadline = Date.now() + ms
+      // In rooms, a turn with no timer still runs out after a while, so someone who wandered off can't stall the table
+      const limit = seconds > 0 ? seconds : this.awayAfter ? IDLE_SECONDS : 0
+      if (current.isBot || current.away) {
+        this.later(held + thinkTime(this.rules.botLevel, this.botSpeed), () => this.actFor(() => this.botTurn(current.id)))
+      } else if (limit > 0) {
+        const ms = limit * 1000 + held
+        if (seconds > 0) this.deadline = Date.now() + ms
         // On a fast table a bot makes the move for you · otherwise you draw or pass
-        this.later(ms, () => (this.rules.fastTable ? this.botTurn(current.id) : this.dispatch(current.id, timeoutAction(this.state))))
+        this.later(ms, () =>
+          this.actFor(() => {
+            this.missedTurn(current.id)
+            if (this.rules.fastTable || current.away) this.botTurn(current.id)
+            else this.dispatch(current.id, timeoutAction(this.state))
+          }),
+        )
       }
     }
 

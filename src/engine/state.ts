@@ -13,6 +13,8 @@ export interface Player {
   team: number
   // Knocked out by Daya
   out: boolean
+  // Missed two turns in a room · a bot plays for them until they come back
+  away?: boolean
 }
 
 export interface Seat {
