@@ -1,6 +1,6 @@
 import { buildDeck, type Card, type Colour } from './cards'
 import { shuffle } from './random'
-import { DEFAULT_RULES, deckCopiesFor, type Rules } from './rules'
+import { DEFAULT_RULES, deckCopiesFor, jodiOn, type Rules } from './rules'
 
 export interface Player {
   id: string
@@ -9,6 +9,10 @@ export interface Player {
   isBot: boolean
   hand: Card[]
   calledLast: boolean
+  // Jodi partners share a team number · everyone has their own team otherwise
+  team: number
+  // Knocked out by Daya
+  out: boolean
 }
 
 export interface Seat {
@@ -16,6 +20,19 @@ export interface Seat {
   name: string
   avatar?: string
   isBot?: boolean
+  team?: number
+}
+
+export interface HoliMove {
+  from: string
+  to: string
+  card: Card
+}
+
+// A Holi card is waiting for everyone to pick the card they pass on
+export interface HoliPass {
+  by: string
+  picks: Record<string, number>
 }
 
 export type DrawReason = 'turn' | 'penalty' | 'catch' | 'challenge'
@@ -36,6 +53,9 @@ export type EventBody =
   | { type: 'catch'; playerId: string; byId: string }
   | { type: 'challenge'; challengerId: string; offenderId: string; guilty: boolean }
   | { type: 'reshuffle' }
+  | { type: 'holi'; playerId: string }
+  | { type: 'holiPass'; moves: HoliMove[] }
+  | { type: 'out'; playerId: string; count: number }
   | { type: 'win'; playerId: string }
 
 export type GameEvent = EventBody & { seq: number }
@@ -59,6 +79,7 @@ export interface GameState {
   pendingKind: 'draw2' | 'wild4' | null
   drawnCardId: number | null
   challenge: Challenge | null
+  holi?: HoliPass | null
   log: GameEvent[]
   seq: number
 }
@@ -72,14 +93,18 @@ export function emit(state: GameState, body: EventBody): void {
 }
 
 export function createGame(seats: Seat[], rules: Rules = DEFAULT_RULES, firstTurn = 0): GameState {
-  const drawPile = shuffle(buildDeck(deckCopiesFor(seats.length)))
-  const players: Player[] = seats.map((seat) => ({
+  const drawPile = shuffle(buildDeck(deckCopiesFor(seats.length), rules.holi))
+  const pairs = jodiOn(rules, seats.length)
+  const players: Player[] = seats.map((seat, i) => ({
     id: seat.id,
     name: seat.name,
     avatar: seat.avatar ?? '',
     isBot: seat.isBot ?? false,
     hand: [],
     calledLast: false,
+    // Partners sit opposite · without a team from the lobby, seats split by position
+    team: pairs ? (seat.team ?? i % (seats.length / 2)) : i,
+    out: false,
   }))
 
   for (let round = 0; round < rules.handSize; round++) {
@@ -108,6 +133,7 @@ export function createGame(seats: Seat[], rules: Rules = DEFAULT_RULES, firstTur
     pendingKind: null,
     drawnCardId: null,
     challenge: null,
+    holi: null,
     log: [],
     seq: 0,
   }

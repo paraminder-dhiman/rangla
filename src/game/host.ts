@@ -1,8 +1,8 @@
 import { catchChance, chooseTurn, remembersToCall, thinkTime } from '../bots/bot'
 import { isReaction, REACTION_COOLDOWN, type Reaction } from './reactions'
-import { applyAction, timeoutAction, type Action, type MoveResult } from '../engine/moves'
+import { applyAction, holiFallback, holiWaiting, teamOf, timeoutAction, type Action, type MoveResult } from '../engine/moves'
 import { chance } from '../engine/random'
-import type { Rules } from '../engine/rules'
+import { turnSeconds, type Rules } from '../engine/rules'
 import { createGame, type GameState, type Seat } from '../engine/state'
 import { roundPoints, viewFor, type PlayerView } from '../engine/view'
 import type { TableLink } from './link'
@@ -273,7 +273,11 @@ export class GameHost implements TableLink {
     const winner = this.state.winner!
     const points = roundPoints(this.state)
     this.match.lastRoundPoints = points
-    this.match.scores[winner] += points
+    // In Jodi both partners share the points, so either score shows the team's total
+    const team = teamOf(this.state, winner)
+    for (const player of this.state.players) {
+      if (teamOf(this.state, player.id) === team) this.match.scores[player.id] = (this.match.scores[player.id] ?? 0) + points
+    }
     if (this.rules.mode === 'round' || this.match.scores[winner] >= this.rules.targetScore) {
       this.match.matchWinner = winner
     }
@@ -286,14 +290,37 @@ export class GameHost implements TableLink {
     const state = this.state
     if (state.winner) return
 
-    const current = state.players[state.turn]
     const held = Math.max(0, this.holdUntil - Date.now())
-    if (current.isBot) {
-      this.later(held + thinkTime(this.rules.botLevel, this.botSpeed), () => this.botTurn(current.id))
-    } else if (this.rules.turnTimer > 0) {
-      const ms = this.rules.turnTimer * 1000 + held
-      this.deadline = Date.now() + ms
-      this.later(ms, () => this.dispatch(current.id, timeoutAction(this.state)))
+    const seconds = turnSeconds(this.rules)
+
+    if (state.holi) {
+      // Bots pick their card to pass · anyone who hasn't picked when time runs out passes their worst card
+      const waiting = holiWaiting(state)
+      for (const id of waiting) {
+        const player = state.players.find((p) => p.id === id)!
+        if (player.isBot) this.later((600 + Math.random() * 900) * this.botSpeed, () => this.dispatch(id, { type: 'holiPass', cardId: holiFallback(player.hand) }))
+      }
+      if (waiting.some((id) => !this.isBot(id))) {
+        const ms = (seconds || 20) * 1000
+        this.deadline = Date.now() + ms
+        this.later(ms, () => {
+          for (const id of holiWaiting(this.state)) {
+            const player = this.state.players.find((p) => p.id === id)!
+            applyAction(this.state, id, { type: 'holiPass', cardId: holiFallback(player.hand) })
+          }
+          this.changed()
+        })
+      }
+    } else {
+      const current = state.players[state.turn]
+      if (current.isBot) {
+        this.later(held + thinkTime(this.rules.botLevel, this.botSpeed), () => this.botTurn(current.id))
+      } else if (seconds > 0) {
+        const ms = seconds * 1000 + held
+        this.deadline = Date.now() + ms
+        // On a fast table a bot makes the move for you · otherwise you draw or pass
+        this.later(ms, () => (this.rules.fastTable ? this.botTurn(current.id) : this.dispatch(current.id, timeoutAction(this.state))))
+      }
     }
 
     if (state.catchable) {
@@ -308,7 +335,7 @@ export class GameHost implements TableLink {
   private botTurn(botId: string): void {
     const state = this.state
     const bot = state.players[state.turn]
-    if (state.winner || bot.id !== botId) return
+    if (state.winner || state.holi || bot.id !== botId) return
 
     const view = viewFor(state, botId, state.seq)
     const action = chooseTurn(view, this.rules.botLevel)

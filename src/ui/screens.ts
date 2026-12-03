@@ -1,4 +1,4 @@
-import type { Rules } from '../engine/rules'
+import { JODI_SIZES, type Rules } from '../engine/rules'
 import { audio } from './audio'
 import { avatarHTML } from './avatar'
 import { shapeHTML } from './cards'
@@ -154,12 +154,20 @@ export function soloSetupScreen(actions: { back: () => void; start: () => void }
       ${rulesHTML(r)}
 
       <div class="setup__start">
+        <p class="setup__note" data-jodi-note hidden>Jodi needs 4, 6 or 8 players · you plus 3, 5 or 7 bots</p>
         <button class="btn btn--primary" data-act="start">Start game</button>
       </div>
     </main>
   `)
 
   const bots = $(root, '[data-bots]')
+  const note = $(root, '[data-jodi-note]')
+  const start = $(root, '[data-act="start"]')
+  const checkJodi = () => {
+    const blocked = prefs.rules.jodi && !JODI_SIZES.includes(prefs.botCount + 1)
+    note.hidden = !blocked
+    start.setAttribute('aria-disabled', String(blocked))
+  }
 
   root.addEventListener('click', (event) => {
     const act = (event.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act
@@ -168,14 +176,19 @@ export function soloSetupScreen(actions: { back: () => void; start: () => void }
       prefs.botCount = Math.min(9, Math.max(1, prefs.botCount + (act === 'more' ? 1 : -1)))
       bots.textContent = String(prefs.botCount)
       savePrefs()
+      checkJodi()
     }
-    if (act === 'start') {
+    if (act === 'start' && start.getAttribute('aria-disabled') !== 'true') {
       savePrefs()
       actions.start()
     }
   })
 
-  bindRules(root, prefs.rules, () => savePrefs())
+  bindRules(root, prefs.rules, () => {
+    savePrefs()
+    checkJodi()
+  })
+  checkJodi()
 
   return { root }
 }
@@ -210,13 +223,31 @@ export function rulesHTML(r: Rules): string {
         ${select('data-rule', 'targetScore', 'Target score', ['100', '250', '500', '1000'].map((v) => ({ value: v, label: `${v} points` })), rule('targetScore'))}
       </section>
 
+      <h2 class="group__title">Rangla rules</h2>
+      <section class="group">
+        ${toggle('data-rule', 'holi', 'Holi cards', 'Adds 4 Holi wilds · everyone passes a card on', r.holi)}
+        ${select('data-rule', 'daya', 'Daya (mercy)', [
+          { value: '0', label: 'Off' },
+          { value: '20', label: 'Out at 20 cards' },
+          { value: '25', label: 'Out at 25 cards' },
+          { value: '30', label: 'Out at 30 cards' },
+        ], rule('daya'))}
+        ${toggle('data-rule', 'fastTable', 'Fast table', '5-second turns · a bot plays if time runs out', r.fastTable)}
+        ${toggle('data-rule', 'jodi', 'Jodi (2v2)', 'Teams of two, partners sit opposite · needs 4, 6 or 8 players', r.jodi)}
+      </section>
+
 `
 }
 
 // Keeps a rules object in step with the controls, and hides the target score unless playing to a score
 export function bindRules(root: HTMLElement, rules: Rules, onChange: () => void): void {
   const target = root.querySelector<HTMLElement>('[data-rule="targetScore"]')?.closest<HTMLElement>('.rule')
-  const sync = () => target?.classList.toggle('is-hidden', rules.mode !== 'points')
+  // The fast table sets its own 5-second timer, so the turn timer steps aside
+  const timer = root.querySelector<HTMLElement>('[data-rule="turnTimer"]')?.closest<HTMLElement>('.rule')
+  const sync = () => {
+    target?.classList.toggle('is-hidden', rules.mode !== 'points')
+    timer?.classList.toggle('is-hidden', rules.fastTable)
+  }
   sync()
   root.addEventListener('change', (event) => {
     const input = event.target as HTMLInputElement | HTMLSelectElement
@@ -224,7 +255,7 @@ export function bindRules(root: HTMLElement, rules: Rules, onChange: () => void)
     if (!key) return
     const record = rules as unknown as Record<string, unknown>
     if (input instanceof HTMLInputElement && input.type === 'checkbox') record[key] = input.checked
-    else if (['handSize', 'turnTimer', 'targetScore'].includes(key)) record[key] = Number(input.value)
+    else if (['handSize', 'turnTimer', 'targetScore', 'daya'].includes(key)) record[key] = Number(input.value)
     else record[key] = input.value
     sync()
     onChange()

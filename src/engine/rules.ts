@@ -2,6 +2,7 @@ export type Stacking = 'off' | 'same' | 'mixed'
 export type Mode = 'round' | 'points'
 export type BotLevel = 'easy' | 'medium' | 'hard'
 export type TurnTimer = 0 | 15 | 30
+export type Daya = 0 | 20 | 25 | 30
 
 export interface Rules {
   handSize: number
@@ -16,6 +17,11 @@ export interface Rules {
   targetScore: number
   turnTimer: TurnTimer
   botLevel: BotLevel
+  // Rangla rules · new in 0.5
+  holi: boolean
+  daya: Daya
+  fastTable: boolean
+  jodi: boolean
 }
 
 export const DEFAULT_RULES: Rules = {
@@ -31,6 +37,10 @@ export const DEFAULT_RULES: Rules = {
   targetScore: 500,
   turnTimer: 0,
   botLevel: 'medium',
+  holi: false,
+  daya: 0,
+  fastTable: false,
+  jodi: false,
 }
 
 export const MIN_PLAYERS = 2
@@ -64,5 +74,22 @@ export function sanitizeRules(input: unknown): Rules {
     targetScore: [100, 250, 500, 1000].includes(targetScore) ? targetScore : DEFAULT_RULES.targetScore,
     turnTimer: oneOf(raw.turnTimer, [0, 15, 30] as const, DEFAULT_RULES.turnTimer),
     botLevel: oneOf(raw.botLevel, ['easy', 'medium', 'hard'] as const, DEFAULT_RULES.botLevel),
+    holi: bool('holi'),
+    daya: oneOf(Number(raw.daya), [0, 20, 25, 30] as const, DEFAULT_RULES.daya),
+    fastTable: bool('fastTable'),
+    jodi: bool('jodi'),
   }
+}
+
+export const JODI_SIZES = [4, 6, 8]
+export const FAST_SECONDS = 5
+
+// Jodi only switches on at a table that splits into pairs
+export function jodiOn(rules: Rules, players: number): boolean {
+  return !!rules.jodi && JODI_SIZES.includes(players)
+}
+
+// Seconds per turn · the fast table overrides the turn timer
+export function turnSeconds(rules: Rules): number {
+  return rules.fastTable ? FAST_SECONDS : rules.turnTimer
 }

@@ -1,7 +1,7 @@
 export type Colour = 'marigold' | 'rani' | 'teal' | 'indigo'
 export const COLOURS: Colour[] = ['marigold', 'rani', 'teal', 'indigo']
 
-export type Kind = 'number' | 'skip' | 'reverse' | 'draw2' | 'wild' | 'wild4'
+export type Kind = 'number' | 'skip' | 'reverse' | 'draw2' | 'wild' | 'wild4' | 'holi'
 
 export interface Card {
   id: number
@@ -10,8 +10,8 @@ export interface Card {
   value: number | null
 }
 
-// One deck is 108 cards · games with 7 or more players use two decks
-export function buildDeck(copies = 1): Card[] {
+// One deck is 108 cards, plus 4 Holi cards when that rule is on · games with 7 or more players use two decks
+export function buildDeck(copies = 1, holi = false): Card[] {
   const deck: Card[] = []
   let id = 0
 
@@ -35,6 +35,7 @@ export function buildDeck(copies = 1): Card[] {
     for (let copy = 0; copy < 4; copy++) {
       deck.push({ id: id++, kind: 'wild', colour: null, value: null })
       deck.push({ id: id++, kind: 'wild4', colour: null, value: null })
+      if (holi) deck.push({ id: id++, kind: 'holi', colour: null, value: null })
     }
   }
 
@@ -42,7 +43,7 @@ export function buildDeck(copies = 1): Card[] {
 }
 
 export function isWild(card: Card): boolean {
-  return card.kind === 'wild' || card.kind === 'wild4'
+  return card.kind === 'wild' || card.kind === 'wild4' || card.kind === 'holi'
 }
 
 // Same face means a jump-in is allowed · same kind, colour and number
@@ -80,5 +81,7 @@ export function cardLabel(card: Card): string {
       return 'Wild'
     case 'wild4':
       return 'Wild draw four'
+    case 'holi':
+      return 'Holi'
   }
 }

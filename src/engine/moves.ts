@@ -1,6 +1,6 @@
 import { isWild, sameFace, type Card, type Colour } from './cards'
 import { shuffle } from './random'
-import { emit, type DrawReason, type GameState } from './state'
+import { emit, type DrawReason, type GameState, type HoliMove, type Player } from './state'
 
 export type Action =
   | { type: 'play'; cardId: number; colour?: Colour; target?: string }
@@ -9,6 +9,7 @@ export type Action =
   | { type: 'callLast' }
   | { type: 'catch' }
   | { type: 'challenge' }
+  | { type: 'holiPass'; cardId: number }
 
 export type MoveResult = { ok: true } | { ok: false; reason: string }
 
@@ -19,9 +20,26 @@ export function topCard(state: GameState): Card {
   return state.discardPile[state.discardPile.length - 1]
 }
 
-export function nextIndex(state: GameState, steps = 1): number {
+// Counts seats in the direction of play · players knocked out by Daya are stepped over
+export function nextIndex(state: GameState, steps = 1, from = state.turn): number {
   const count = state.players.length
-  return (((state.turn + state.direction * steps) % count) + count) % count
+  let index = from
+  for (let step = 0; step < steps; step++) {
+    for (let tries = 0; tries < count; tries++) {
+      index = (((index + state.direction) % count) + count) % count
+      if (!state.players[index].out) break
+    }
+  }
+  return index
+}
+
+export function activePlayers(state: GameState): Player[] {
+  return state.players.filter((p) => !p.out)
+}
+
+export function teamOf(state: GameState, playerId: string): number {
+  const index = indexOf(state, playerId)
+  return state.players[index]?.team ?? index
 }
 
 function indexOf(state: GameState, playerId: string): number {
@@ -49,7 +67,7 @@ export function canPlay(card: Card, state: GameState): boolean {
 
 // Can this player play this card right now, on their turn or as a jump-in
 export function canPlayerPlay(state: GameState, playerId: string, card: Card): boolean {
-  if (state.winner) return false
+  if (state.winner || state.holi) return false
   const index = indexOf(state, playerId)
   if (index === -1) return false
 
@@ -95,7 +113,7 @@ function refillDrawPile(state: GameState): void {
 }
 
 // The single entry point · the host runs every action from every player through here
-export function applyAction(state: GameState, playerId: string, action: Action): MoveResult {
+function runAction(state: GameState, playerId: string, action: Action): MoveResult {
   switch (action.type) {
     case 'play':
       return playCard(state, playerId, action.cardId, action.colour, action.target)
@@ -109,7 +127,23 @@ export function applyAction(state: GameState, playerId: string, action: Action):
       return catchPlayer(state, playerId)
     case 'challenge':
       return challenge(state, playerId)
+    case 'holiPass':
+      return holiPick(state, playerId, action.cardId)
   }
+}
+
+// Everything except Holi picks and catches waits while cards are being passed
+function afterAction(state: GameState): void {
+  if (!state.winner) knockOuts(state)
+}
+
+export function applyAction(state: GameState, playerId: string, action: Action): MoveResult {
+  if (state.holi && action.type !== 'holiPass' && action.type !== 'catch' && action.type !== 'callLast') {
+    return fail('Pick a card to pass first')
+  }
+  const result = runAction(state, playerId, action)
+  if (result.ok) afterAction(state)
+  return result
 }
 
 export function playCard(
@@ -124,6 +158,7 @@ export function playCard(
   const playerIndex = indexOf(state, playerId)
   if (playerIndex === -1) return fail('Unknown player')
   const player = state.players[playerIndex]
+  if (player.out) return fail('You are out of this round')
 
   const handIndex = player.hand.findIndex((card) => card.id === cardId)
   if (handIndex === -1) return fail('Card not in hand')
@@ -142,7 +177,7 @@ export function playCard(
   const isSeven = state.rules.sevenZero && card.kind === 'number' && card.value === 7
   if (isSeven && player.hand.length > 1) {
     const targetIndex = target ? indexOf(state, target) : -1
-    if (targetIndex === -1 || targetIndex === playerIndex) return fail('Pick a player to swap with')
+    if (targetIndex === -1 || targetIndex === playerIndex || state.players[targetIndex].out) return fail('Pick a player to swap with')
   }
 
   const guilty = card.kind === 'wild4' && player.hand.some((c) => c.id !== card.id && c.colour === state.currentColour)
@@ -176,7 +211,7 @@ export function playCard(
 
 function applyEffect(state: GameState, card: Card, guilty: boolean, target?: string): void {
   const rules = state.rules
-  const twoPlayers = state.players.length === 2
+  const twoPlayers = activePlayers(state).length === 2
   const player = state.players[state.turn]
 
   switch (card.kind) {
@@ -220,7 +255,97 @@ function applyEffect(state: GameState, card: Card, guilty: boolean, target?: str
     case 'wild':
       state.turn = nextIndex(state)
       return
+
+    case 'holi':
+      // Everyone with cards picks one to pass on · the turn moves once every card has changed hands
+      state.holi = { by: player.id, picks: {} }
+      emit(state, { type: 'holi', playerId: player.id })
+      return
   }
+}
+
+// A player picks the card they pass to the next player for a Holi card
+function holiPick(state: GameState, playerId: string, cardId: number): MoveResult {
+  if (state.winner) return fail('The game is over')
+  if (!state.holi) return fail('Nothing to pass')
+  const player = state.players.find((p) => p.id === playerId)
+  if (!player || player.out) return fail('Unknown player')
+  if (!player.hand.some((c) => c.id === cardId)) return fail('Card not in hand')
+  state.holi.picks[playerId] = cardId
+  if (holiWaiting(state).length === 0) finishHoli(state)
+  return OK
+}
+
+// Players who still have to pick a card to pass
+export function holiWaiting(state: GameState): string[] {
+  if (!state.holi) return []
+  const picks = state.holi.picks
+  return activePlayers(state)
+    .filter((p) => p.hand.length > 0 && !(p.id in picks && p.hand.some((c) => c.id === picks[p.id])))
+    .map((p) => p.id)
+}
+
+function finishHoli(state: GameState): void {
+  const picks = state.holi!.picks
+  const active = activePlayers(state).filter((p) => p.hand.length > 0)
+  const moves: HoliMove[] = []
+  for (const player of active) {
+    const index = indexOf(state, player.id)
+    const to = state.players[nextIndex(state, 1, index)]
+    const card = player.hand.find((c) => c.id === picks[player.id])!
+    moves.push({ from: player.id, to: to.id, card })
+  }
+  for (const move of moves) {
+    const from = state.players[indexOf(state, move.from)]
+    from.hand = from.hand.filter((c) => c.id !== move.card.id)
+  }
+  for (const move of moves) state.players[indexOf(state, move.to)].hand.push(move.card)
+
+  const by = state.holi!.by
+  state.holi = null
+  emit(state, { type: 'holiPass', moves })
+  state.turn = nextIndex(state, 1, indexOf(state, by))
+}
+
+// Daya · anyone holding too many cards is out, and their cards go back into the draw pile
+function knockOuts(state: GameState): void {
+  const limit = state.rules.daya || 0
+  if (!limit) return
+  let changed = false
+  for (const player of state.players) {
+    if (player.out || player.hand.length < limit) continue
+    const count = player.hand.length
+    state.drawPile = shuffle([...state.drawPile, ...player.hand])
+    player.hand = []
+    player.out = true
+    player.calledLast = false
+    changed = true
+    if (state.catchable === player.id) state.catchable = null
+    if (state.challenge?.offenderId === player.id) state.challenge = null
+    if (state.holi) delete state.holi.picks[player.id]
+    emit(state, { type: 'out', playerId: player.id, count })
+  }
+  if (!changed) return
+
+  // The last player or jodi still in wins the round
+  const teams = new Set(activePlayers(state).map((p) => teamOf(state, p.id)))
+  if (teams.size <= 1) {
+    const survivor = activePlayers(state)[0]
+    if (survivor) {
+      state.winner = survivor.id
+      state.pendingDraw = 0
+      state.pendingKind = null
+      state.holi = null
+      emit(state, { type: 'win', playerId: survivor.id })
+    }
+    return
+  }
+
+  if (state.players[state.turn].out) {
+    state.drawnCardId = null
+    state.turn = nextIndex(state)
+  }
+  if (state.holi && holiWaiting(state).length === 0) finishHoli(state)
 }
 
 function addPending(state: GameState, amount: number, kind: 'draw2' | 'wild4'): void {
@@ -249,9 +374,12 @@ function swapHands(state: GameState, aId: string, bId: string): void {
 
 function rotateHands(state: GameState): void {
   const hands = state.players.map((p) => p.hand)
-  const count = state.players.length
   state.players.forEach((player, i) => {
-    const from = (((i - state.direction) % count) + count) % count
+    if (player.out) return
+    // Whoever sits before you, skipping anyone who is out, hands you their cards
+    state.direction = (state.direction * -1) as 1 | -1
+    const from = nextIndex(state, 1, i)
+    state.direction = (state.direction * -1) as 1 | -1
     player.hand = hands[from]
   })
   emit(state, { type: 'rotate', direction: state.direction })
@@ -330,6 +458,7 @@ export function catchPlayer(state: GameState, catcherId: string): MoveResult {
   if (!state.catchable) return fail('Nobody to catch')
   if (state.catchable === catcherId) return fail("You can't catch yourself")
   if (indexOf(state, catcherId) === -1) return fail('Unknown player')
+  if (teamOf(state, catcherId) === teamOf(state, state.catchable)) return fail("You can't catch your partner")
 
   const caughtId = state.catchable
   state.catchable = null
@@ -364,4 +493,21 @@ function challenge(state: GameState, playerId: string): MoveResult {
 // What the host does when a turn timer runs out
 export function timeoutAction(state: GameState): Action {
   return state.drawnCardId !== null ? { type: 'pass' } : { type: 'draw' }
+}
+
+// What gets passed for a player who doesn't pick in time · the same card a bot would pass
+export function holiFallback(hand: Card[]): number {
+  return worstCard(hand).id
+}
+
+// The card a player misses least · never a wild, then the colour they hold least, then the highest number
+export function worstCard(hand: Card[]): Card {
+  const counts = new Map<string, number>()
+  for (const card of hand) if (card.colour) counts.set(card.colour, (counts.get(card.colour) ?? 0) + 1)
+  const score = (card: Card): number => {
+    if (isWild(card)) return -1000
+    const kind = card.kind === 'number' ? (card.value ?? 0) : card.kind === 'draw2' ? -40 : -20
+    return kind - (counts.get(card.colour!) ?? 0) * 12
+  }
+  return hand.reduce((a, b) => (score(b) > score(a) ? b : a))
 }

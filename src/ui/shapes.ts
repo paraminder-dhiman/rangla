@@ -79,3 +79,24 @@ export function installShapeMasks(): void {
   </defs></svg>`
   document.body.insertAdjacentHTML('afterbegin', defs)
 }
+
+// The Holi card · four arrows in the four colours chasing each other, like cards passing round the table
+export function holiSVG(className = ''): string {
+  const fx = (n: number) => n.toFixed(1)
+  const colours = ['var(--marigold)', 'var(--rani)', 'var(--teal)', 'var(--indigo)']
+  const R = 36
+  const at = (a: number, r = R) => [50 + r * Math.cos(a), 50 + r * Math.sin(a)]
+  let parts = ''
+  for (let i = 0; i < 4; i++) {
+    const a0 = ((i * 90 + 8) * Math.PI) / 180
+    const a1 = ((i * 90 + 70) * Math.PI) / 180
+    const [x0, y0] = at(a0)
+    const [x1, y1] = at(a1)
+    const tip = at(a1 + 0.2)
+    const outer = at(a1 - 0.05, R + 11)
+    const inner = at(a1 - 0.05, R - 11)
+    parts += `<path d="M${fx(x0)} ${fx(y0)} A${R} ${R} 0 0 1 ${fx(x1)} ${fx(y1)}" fill="none" stroke="${colours[i]}" stroke-width="9" stroke-linecap="round"/>`
+    parts += `<polygon fill="${colours[i]}" points="${fx(tip[0])},${fx(tip[1])} ${fx(outer[0])},${fx(outer[1])} ${fx(inner[0])},${fx(inner[1])}"/>`
+  }
+  return `<svg class="${className}" viewBox="0 0 100 100" aria-hidden="true">${parts}</svg>`
+}

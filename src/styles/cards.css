@@ -168,3 +168,8 @@
 .glyph--indigo { color: var(--indigo); }
 .confetti { background: none; }
 .confetti .glyph { width: 100%; height: 100%; display: block; }
+
+/* Holi · the arrows sit where the other wilds keep their shapes */
+.card--holi .holi-top { position: absolute; right: calc(var(--pad) - var(--u) * 0.08); top: calc(var(--pad) - var(--u) * 0.08); width: 3.6em; height: 3.6em; }
+.card--holi .holi-mark { position: absolute; left: calc(var(--pad) - var(--u) * 0.06); top: calc(var(--pad) - var(--u) * 0.06); width: 1em; height: 1em; }
+.card--holi .holi-big { position: absolute; left: var(--pad); bottom: var(--pad); width: 3.9em; height: 3.9em; }

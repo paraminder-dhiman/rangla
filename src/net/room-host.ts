@@ -1,6 +1,6 @@
 import { sanitizeAvatar } from '../ui/avatar'
 import type { Action, MoveResult } from '../engine/moves'
-import { sanitizeRules, type Rules } from '../engine/rules'
+import { jodiOn, sanitizeRules, type Rules } from '../engine/rules'
 import type { Seat } from '../engine/state'
 import { GameHost, type HostOptions, type HostUpdate } from '../game/host'
 import type { TableLink } from '../game/link'
@@ -16,6 +16,7 @@ interface RoomSeat {
   clientId: string | null
   peer: string | null
   connected: boolean
+  team: number
   dropTimer: ReturnType<typeof setTimeout> | null
   unsubscribe: (() => void) | null
 }
@@ -53,6 +54,7 @@ export class RoomHost {
     this.rules = sanitizeRules(options.rules)
     this.seats = [this.seat(HOST_ID, options.name, options.avatar, false, true)]
     this.seats[0].connected = true
+    this.fixTeams()
 
     transport.onMessage((data, from) => this.receive(data, from))
     transport.onLeave((peer) => this.peerLeft(peer))
@@ -64,7 +66,7 @@ export class RoomHost {
       phase: this.game ? 'playing' : 'lobby',
       rules: this.rules,
       seats: this.seats.map(
-        (s): SeatInfo => ({ id: s.id, name: s.name, avatar: s.avatar, isBot: s.isBot, isHost: s.isHost, connected: s.connected }),
+        (s): SeatInfo => ({ id: s.id, name: s.name, avatar: s.avatar, isBot: s.isBot, isHost: s.isHost, connected: s.connected, team: s.team }),
       ),
     }
   }
@@ -105,6 +107,39 @@ export class RoomHost {
     this.lobbyChanged()
   }
 
+  // Jodi · the host taps a player to move them to the next jodi, swapping with someone there if it's full
+  moveTeam(id: string): void {
+    if (this.game) return
+    const seat = this.seats.find((s) => s.id === id)
+    if (!seat) return
+    const teams = this.teamCount()
+    const target = (seat.team + 1) % teams
+    const there = this.seats.filter((s) => s.team === target)
+    if (there.length >= 2) there[there.length - 1].team = seat.team
+    seat.team = target
+    this.lobbyChanged()
+  }
+
+  private teamCount(): number {
+    return Math.max(2, Math.ceil(this.seats.length / 2))
+  }
+
+  // Keeps every jodi at two players or fewer as people join and leave
+  private fixTeams(): void {
+    const teams = this.teamCount()
+    const sizes = new Array(teams).fill(0)
+    const loose: RoomSeat[] = []
+    for (const seat of this.seats) {
+      if (seat.team >= 0 && seat.team < teams && sizes[seat.team] < 2) sizes[seat.team]++
+      else loose.push(seat)
+    }
+    for (const seat of loose) {
+      const free = sizes.findIndex((n) => n < 2)
+      seat.team = free
+      sizes[free]++
+    }
+  }
+
   setRules(rules: Rules): void {
     if (this.game) return
     this.rules = sanitizeRules(rules)
@@ -113,7 +148,16 @@ export class RoomHost {
 
   start(): boolean {
     if (this.game || this.seats.length < 2) return false
-    const seats: Seat[] = this.seats.map((s) => ({ id: s.id, name: s.name, avatar: s.avatar, isBot: s.isBot }))
+    let seats: Seat[] = this.seats.map((s) => ({ id: s.id, name: s.name, avatar: s.avatar, isBot: s.isBot, team: s.team }))
+    if (this.rules.jodi) {
+      if (!jodiOn(this.rules, seats.length)) return false
+      // Partners sit opposite · the first of each jodi round one half of the table, their partners round the other
+      const teams = [...new Set(seats.map((s) => s.team!))].sort((a, b) => a - b)
+      const firsts = teams.map((t) => seats.find((s) => s.team === t)!)
+      const seconds = teams.map((t) => seats.filter((s) => s.team === t)[1])
+      if (seconds.some((s) => !s)) return false
+      seats = [...firsts, ...seconds]
+    }
     this.game = new GameHost(seats, this.rules, { ...this.options.hostOptions(), label: `Room ${this.code}` })
     // Every reaction, from anyone or any bot, goes out to the whole table
     this.stopReactions = this.game.onReaction((from, reaction) => this.send({ t: 'react', from, reaction }))
@@ -249,6 +293,7 @@ export class RoomHost {
   }
 
   private lobbyChanged(): void {
+    this.fixTeams()
     const lobby = this.lobby
     this.send({ t: 'lobby', lobby })
     for (const listener of this.lobbyListeners) listener(lobby)
@@ -259,6 +304,6 @@ export class RoomHost {
   }
 
   private seat(id: string, name: string, avatar: string, isBot: boolean, isHost: boolean): RoomSeat {
-    return { id, name, avatar, isBot, isHost, clientId: null, peer: null, connected: isBot, dropTimer: null, unsubscribe: null }
+    return { id, name, avatar, isBot, isHost, clientId: null, peer: null, connected: isBot, team: -1, dropTimer: null, unsubscribe: null }
   }
 }

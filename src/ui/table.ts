@@ -26,7 +26,7 @@ const ICON_REACT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const ICON_SORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M4 12h7M4 17h4M17 5v14M14 16l3 3 3-3"/></svg>'
 const ICON_CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 const COLOUR_ORDER: Record<string, number> = { marigold: 0, rani: 1, teal: 2, indigo: 3 }
-const KIND_ORDER: Record<Card['kind'], number> = { number: 0, skip: 1, reverse: 2, draw2: 3, wild: 4, wild4: 5 }
+const KIND_ORDER: Record<Card['kind'], number> = { number: 0, skip: 1, reverse: 2, draw2: 3, wild: 4, wild4: 5, holi: 6 }
 // How far a press has to move before it counts as a drag rather than a tap
 const DRAG_START = 10
 // How far a dragged card turns in 3D, in degrees
@@ -189,6 +189,26 @@ export class TableScreen implements Screen {
     if (update.view.winner) this.resultsTimer = setTimeout(() => this.showResults(), 1400)
   }
 
+  // A Holi card is out and you still have to pick a card to pass
+  private passing(view: PlayerView): boolean {
+    return !!view.holi && !view.winner && view.holi.waiting.includes(this.me)
+  }
+
+  // Cards you can tap right now · playable cards, or any card while passing for Holi
+  private tappable(view: PlayerView, cardId: number): boolean {
+    return this.passing(view) ? view.hand.some((c) => c.id === cardId) : view.playable.includes(cardId)
+  }
+
+  // Jodi numbers as players see them · Jodi 1, Jodi 2 and so on
+  private jodiNumber(view: PlayerView, team: number): number {
+    return [...new Set(view.players.map((p) => p.team))].sort((a, b) => a - b).indexOf(team) + 1
+  }
+
+  private partnerOf(view: PlayerView, id: string): string | null {
+    const team = view.players.find((p) => p.id === id)?.team
+    return view.players.find((p) => p.id !== id && p.team === team)?.id ?? null
+  }
+
   private name(id: string): string {
     if (id === this.me) return 'You'
     return this.view?.players.find((p) => p.id === id)?.name ?? 'Someone'
@@ -198,14 +218,15 @@ export class TableScreen implements Screen {
 
   private render(): void {
     const view = this.view!
-    const myTurn = view.turn === this.me && !view.winner
+    const myTurn = view.turn === this.me && !view.winner && !view.holi
+    const passing = this.passing(view)
     const meIndex = view.players.findIndex((p) => p.id === this.me)
     const others = [...view.players.slice(meIndex + 1), ...view.players.slice(0, meIndex)]
 
     // The whole screen says whose turn it is · a frame in the current colour when it's yours
     this.root.classList.toggle('is-my-turn', myTurn)
     this.root.dataset.colour = view.currentColour
-    if (!view.hand.some((c) => c.id === this.selected && view.playable.includes(c.id))) this.selected = null
+    if (!view.hand.some((c) => c.id === this.selected && this.tappable(view, c.id))) this.selected = null
 
     const direction = $(this.root, '[data-direction]')
     if (direction.classList.contains('is-reversed') !== (view.direction === -1)) {
@@ -221,24 +242,30 @@ export class TableScreen implements Screen {
     // Seats sit on an arc from your left, over the top, to your right · the order play moves in
     const seats = $(this.root, '[data-seats]')
     seats.classList.toggle('seats--crowded', others.length >= 6)
+    const myTeam = view.players[meIndex].team
     seats.innerHTML = others
       .map((p, i) => {
         // Evenly spaced across the width, lifted onto an arc so the middle seats sit highest
         const x = others.length === 1 ? 50 : 7 + (86 * i) / (others.length - 1)
         const y = 62 - 52 * Math.sqrt(Math.max(0, 1 - ((x - 50) / 48) ** 2))
-        const isTurn = p.id === view.turn && !view.winner
+        const isTurn = p.id === view.turn && !view.winner && !view.holi
         const catchable = view.catchable === p.id
         const fan = Array.from({ length: Math.min(p.count, 8) }, () => '<i></i>').join('')
+        const partner = view.jodi && p.team === myTeam
+        const jodi = view.jodi
+          ? `<span class="jodi-tag ${partner ? 'is-partner' : ''}">${partner ? 'Your jodi' : `Jodi ${this.jodiNumber(view, p.team)}`}</span>`
+          : ''
         return `
-        <button class="seat ${isTurn ? 'is-turn' : ''} ${catchable ? 'is-catchable' : ''}" data-seat="${p.id}"
+        <button class="seat ${isTurn ? 'is-turn' : ''} ${catchable ? 'is-catchable' : ''} ${partner ? 'is-partner' : ''} ${p.out ? 'is-out' : ''}" data-seat="${p.id}"
           style="--x: ${x.toFixed(1)}%; --y: ${y.toFixed(1)}%"
-          aria-label="${esc(p.name)} · ${p.count} cards${catchable ? ' · tap to catch' : ''}">
+          aria-label="${esc(p.name)} · ${p.out ? 'out' : `${p.count} cards`}${partner ? ' · your jodi' : ''}${catchable ? ' · tap to catch' : ''}">
           <span class="seat__avatar">${avatarHTML(p.avatar)}${isTurn && this.deadline ? `<svg class="seat__ring" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.5" pathLength="100" style="animation-duration: ${Math.max(0, this.deadline - Date.now())}ms"/></svg>` : ''}</span>
           <span class="seat__info">
             <span class="seat__name">${esc(p.name)}</span>
-            <span class="seat__count">${p.count}</span>
+            <span class="seat__count">${p.out ? 'Out' : p.count}</span>
           </span>
           <span class="seat__fan" aria-hidden="true">${fan}</span>
+          ${jodi}
           ${p.calledLast && p.count === 1 ? '<span class="seat__badge">Last card</span>' : ''}
           ${catchable ? '<span class="seat__catch">Catch</span>' : ''}
         </button>`
@@ -266,17 +293,19 @@ export class TableScreen implements Screen {
       ${myTurn ? `<span class="turn-pill turn-pill--${view.currentColour}">Your turn</span>` : ''}
       ${me.calledLast && me.count === 1 ? '<span class="seat__badge">Last card</span>' : ''}
       ${view.catchable === this.me ? '<span class="me__warn">Call it before someone catches you</span>' : ''}
-      ${myTurn && this.deadline ? `<span class="timer"><span style="animation-duration: ${Math.max(0, this.deadline - Date.now())}ms"></span></span>` : '<span class="me__spacer"></span>'}
+      ${me.out ? '<span class="me__warn">You\'re out · Daya</span>' : ''}
+      ${(myTurn || passing) && this.deadline ? `<span class="timer"><span style="animation-duration: ${Math.max(0, this.deadline - Date.now())}ms"></span></span>` : '<span class="me__spacer"></span>'}
       ${this.link.react ? `<button class="icon-btn icon-btn--small" data-act="react" aria-label="Send a reaction" aria-keyshortcuts="R" title="Reactions (R)">${ICON_REACT}</button>` : ''}
       <button class="icon-btn icon-btn--small" data-act="sort" aria-label="Sort by ${prefs.settings.handSort === 'colour' ? 'number' : 'colour'}" title="Sort by ${prefs.settings.handSort === 'colour' ? 'number' : 'colour'}">${ICON_SORT}</button>
     `
 
     const hand = [...view.hand].sort(prefs.settings.handSort === 'number' ? sortByNumber : sortByColour)
     const handEl = $(this.root, '[data-hand]')
-    handEl.classList.toggle('is-waiting', !myTurn)
+    handEl.classList.toggle('is-waiting', !myTurn && !passing)
+    handEl.classList.toggle('is-passing', passing)
     handEl.innerHTML = hand
       .map((card, i) => {
-        const playable = view.playable.includes(card.id)
+        const playable = this.tappable(view, card.id)
         const key = i < 9 ? String(i + 1) : i === 9 ? '0' : ''
         const selected = card.id === this.selected
         const dragged = this.drag?.ghost && this.drag.cardId === card.id
@@ -294,7 +323,18 @@ export class TableScreen implements Screen {
     const colour = view.currentColour
     let text: string
 
-    if (view.winner) text = view.winner === this.me ? 'You win' : `${esc(this.name(view.winner))} wins`
+    const holi = view.holi
+    if (view.winner) text = this.winText(view)
+    else if (holi && this.passing(view)) {
+      const meAt = view.players.findIndex((p) => p.id === this.me)
+      let next = meAt
+      for (let i = 0; i < view.players.length; i++) {
+        next = (((next + view.direction) % view.players.length) + view.players.length) % view.players.length
+        if (!view.players[next].out) break
+      }
+      const to = view.players[next].id
+      text = `Holi · pick a card to pass to ${to === this.me ? 'you' : esc(this.name(to))}`
+    } else if (holi) text = `Holi · waiting for ${holi.waiting.length === 1 ? esc(this.name(holi.waiting[0])) : `${holi.waiting.length} players`}<span class="dots" aria-hidden="true"></span>`
     else if (myTurn && view.canChallenge) text = `Challenge the +4, or draw ${view.pendingDraw}`
     else if (myTurn && view.pendingDraw > 0) text = `Stack, or draw ${view.pendingDraw}`
     else if (myTurn && view.drawnCardId !== null) text = 'Play the card you drew, or pass'
@@ -435,13 +475,15 @@ export class TableScreen implements Screen {
     const view = this.view!
     const card = view.hand.find((c) => c.id === cardId)
     if (!card) return
-    if (!view.playable.includes(cardId)) {
+    if (!this.tappable(view, cardId)) {
       this.select(null)
       return void shake(button)
     }
-    // On a touch screen the first tap only lifts the card, so a stray tap never plays it
-    if (touch && prefs.settings.tapTwice && this.selected !== cardId) return this.select(cardId)
+    // On a touch screen the first tap only lifts the card, so a stray tap never plays it · the fast table skips this
+    if (touch && prefs.settings.tapTwice && !view.rules.fastTable && this.selected !== cardId) return this.select(cardId)
     this.select(null)
+
+    if (this.passing(view)) return this.send({ type: 'holiPass', cardId })
 
     const action = await this.playAction(cardId)
     if (action) this.send(action)
@@ -637,17 +679,32 @@ export class TableScreen implements Screen {
     const match = this.match!
     const points = view.rules.mode === 'points'
     const matchOver = match.matchWinner !== null
-    const winnerName = view.winner === this.me ? 'You' : this.name(view.winner!)
-    const verb = view.winner === this.me ? 'win' : 'wins'
+    const title = this.winText(view, points ? (matchOver ? 'match' : 'round') : null)
+    const winTeam = view.players.find((p) => p.id === view.winner)!.team
 
-    const title = points && matchOver ? `${winnerName} ${verb} the match` : `${winnerName} ${verb}${points ? ' the round' : ''}`
+    // In Jodi each row is a pair · both partners share one score
+    const rows = view.jodi
+      ? [...new Set(view.players.map((p) => p.team))].map((team) => {
+          const pair = view.players.filter((p) => p.team === team)
+          return {
+            win: team === winTeam,
+            score: match.scores[pair[0].id] ?? 0,
+            who: `<span class="duo">${pair.map((p) => avatarHTML(p.avatar)).join('')}</span>${esc(pair.map((p) => (p.id === this.me ? 'You' : p.name)).join(' and '))}`,
+          }
+        })
+      : view.players.map((p) => ({ win: p.id === view.winner, score: match.scores[p.id] ?? 0, who: `${avatarHTML(p.avatar)}${esc(p.id === this.me ? 'You' : p.name)}` }))
 
     const scores = points
-      ? `<ol class="scores">${[...view.players]
-          .sort((a, b) => match.scores[b.id] - match.scores[a.id])
-          .map((p) => `<li class="${p.id === view.winner ? 'is-winner' : ''}"><span class="choice__who">${avatarHTML(p.avatar)}${esc(p.id === this.me ? 'You' : p.name)}</span><span>${match.scores[p.id]}${p.id === view.winner ? ` <em>+${match.lastRoundPoints}</em>` : ''}</span></li>`)
+      ? `<ol class="scores">${rows
+          .sort((a, b) => b.score - a.score)
+          .map((r) => `<li class="${r.win ? 'is-winner' : ''}"><span class="choice__who">${r.who}</span><span>${r.score}${r.win ? ` <em>+${match.lastRoundPoints}</em>` : ''}</span></li>`)
           .join('')}</ol>`
       : ''
+
+    // A Jodi win shows both partners, and how the round ended
+    const winners = view.jodi ? view.players.filter((p) => p.team === winTeam) : []
+    const duo = winners.length ? `<div class="result-duo">${winners.map((p) => avatarHTML(p.avatar)).join('')}</div>` : ''
+    const how = this.winHow(view)
 
     let next = points && !matchOver
       ? '<button class="btn btn--primary" data-result="next">Next round</button>'
@@ -658,7 +715,9 @@ export class TableScreen implements Screen {
     const sheet = el(`
       <div class="overlay overlay--results" role="dialog" aria-modal="true" aria-label="${esc(title)}">
         <div class="sheet">
+          ${duo}
           <h2 class="sheet__title sheet__title--big">${esc(title)}</h2>
+          ${how ? `<p class="result-how">${esc(how)}</p>` : ''}
           ${scores}
           ${next}
           <button class="btn btn--ghost" data-result="home">${this.link.online ? 'Leave room' : 'Home'}</button>
@@ -674,6 +733,31 @@ export class TableScreen implements Screen {
       if (choice === 'home') this.onLeave()
     })
     this.root.append(sheet)
+  }
+
+  // "You win", "Meera wins the round", "You and Meera won the match"
+  private winText(view: PlayerView, what: 'round' | 'match' | null = null): string {
+    const winner = view.winner!
+    const suffix = what ? ` the ${what}` : ''
+    if (view.jodi) {
+      const partner = this.partnerOf(view, winner)
+      const names = [winner, partner].filter((id): id is string => !!id)
+      names.sort((a, b) => (a === this.me ? -1 : b === this.me ? 1 : 0))
+      return `${names.map((id) => this.name(id)).join(' and ')} won${suffix}`
+    }
+    return `${this.name(winner)} ${winner === this.me ? 'win' : 'wins'}${suffix}`
+  }
+
+  // One line on how the round ended · who went out, and what the others were left holding
+  private winHow(view: PlayerView): string | null {
+    const winner = view.players.find((p) => p.id === view.winner)
+    if (!winner) return null
+    const knockedOut = winner.count > 0
+    if (!view.jodi) return knockedOut ? 'Everyone else was knocked out by Daya' : null
+    const others = view.players.filter((p) => p.team !== winner.team)
+    const left = others.reduce((sum, p) => sum + p.count, 0)
+    const went = knockedOut ? 'The other jodis were knocked out by Daya' : `${this.name(winner.id)} played ${winner.id === this.me ? 'your' : 'their'} last card`
+    return knockedOut ? went : `${went} · ${others.length > 2 ? 'the others' : `Jodi ${this.jodiNumber(view, others[0].team)}`} had ${left} ${left === 1 ? 'card' : 'cards'} left`
   }
 
   // ─── Turn alert ───────────────────────────────────────────────
@@ -842,7 +926,9 @@ export class TableScreen implements Screen {
 
     cancelAnimationFrame(drag.frame)
 
-    if (view && target === 'pile' && drag.cardId !== null && view.playable.includes(drag.cardId)) {
+    if (view && target === 'pile' && drag.cardId !== null && this.passing(view)) {
+      this.send({ type: 'holiPass', cardId: drag.cardId })
+    } else if (view && target === 'pile' && drag.cardId !== null && view.playable.includes(drag.cardId)) {
       void this.dropOnPile(drag, ghost, settle)
       return
     }
@@ -1069,6 +1155,14 @@ export class TableScreen implements Screen {
         return event.guilty ? `${who(event.challengerId)} caught a bluff` : `${who(event.challengerId)} lost a challenge · +6`
       case 'reshuffle':
         return 'Pile reshuffled'
+      case 'holi':
+        return `Holi · everyone passes a card`
+      case 'holiPass': {
+        const got = event.moves.find((m) => m.to === this.me)
+        return got && got.card.id !== -1 ? `Holi · ${who(got.from)} passed you ${cardLabel(got.card)}` : 'Holi · cards passed on'
+      }
+      case 'out':
+        return `${who(event.playerId)} ${you(event.playerId) ? 'are' : 'is'} out · ${event.count} cards`
       case 'win':
         return `${who(event.playerId)} ${you(event.playerId) ? 'win' : 'wins'}`
     }

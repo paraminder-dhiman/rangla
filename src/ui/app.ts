@@ -150,6 +150,7 @@ export function startApp(root: HTMLElement): void {
       rules,
       addBot: () => roomHost.addBot(),
       remove: (id) => roomHost.removeSeat(id),
+      moveTeam: (id) => roomHost.moveTeam(id),
       rulesChanged: () => roomHost.setRules(rules),
       start: () => {
         const started = roomHost.start()

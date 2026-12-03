@@ -43,7 +43,11 @@ function bestCard(view: PlayerView, playable: Card[], level: BotLevel): Card {
 
     if (card.kind === 'number') score += 10 + (card.value ?? 0)
     else if (!isWild(card)) score += nextIsClose ? 40 : 15
+    else if (card.kind === 'holi') score += view.hand.length > 4 ? 5 : -5
     else score += card.kind === 'wild' ? 2 : nextIsClose ? 35 : -10
+
+    // In Jodi, don't skip or hit your own partner
+    if (view.jodi && next.team === me(view).team && (card.kind === 'skip' || card.kind === 'draw2' || card.kind === 'wild4')) score -= 45
 
     if (card.colour) score += colourCounts[card.colour] * (level === 'hard' ? 4 : 2)
 
@@ -75,7 +79,8 @@ function chooseColour(view: PlayerView, played: Card, level: BotLevel): Colour {
 }
 
 function chooseSwap(view: PlayerView, level: BotLevel): string {
-  const others = view.players.filter((p) => p.id !== view.you)
+  const team = me(view).team
+  const others = view.players.filter((p) => p.id !== view.you && !p.out && !(view.jodi && p.team === team))
   if (level === 'easy') return pick(others).id
   return fewestOther(view).id
 }
@@ -108,10 +113,22 @@ function countColours(hand: Card[]): Record<Colour, number> {
   return counts
 }
 
+function me(view: PlayerView): PlayerSummary {
+  return view.players.find((p) => p.id === view.you)!
+}
+
+// Seats in the direction of play, stepping over anyone knocked out
 function seatOffset(view: PlayerView, steps: number): PlayerSummary {
-  const me = view.players.findIndex((p) => p.id === view.you)
   const count = view.players.length
-  return view.players[(((me + view.direction * steps) % count) + count) % count]
+  const dir = steps < 0 ? -view.direction : view.direction
+  let index = view.players.findIndex((p) => p.id === view.you)
+  for (let step = 0; step < Math.abs(steps); step++) {
+    for (let tries = 0; tries < count; tries++) {
+      index = (((index + dir) % count) + count) % count
+      if (!view.players[index].out) break
+    }
+  }
+  return view.players[index]
 }
 
 function nextPlayer(view: PlayerView): PlayerSummary {
@@ -123,8 +140,9 @@ function previousPlayer(view: PlayerView): PlayerSummary {
 }
 
 function fewestOther(view: PlayerView): PlayerSummary {
-  return view.players
-    .filter((p) => p.id !== view.you)
+  const team = me(view).team
+  const others = view.players.filter((p) => p.id !== view.you && !p.out && !(view.jodi && p.team === team))
+  return (others.length ? others : view.players.filter((p) => p.id !== view.you))
     .reduce((a, b) => (b.count < a.count ? b : a))
 }
 

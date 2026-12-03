@@ -188,3 +188,32 @@ describe('looks', () => {
     host.close()
   })
 })
+
+describe('jodi rooms', () => {
+  it('pairs players, lets the host swap them, and seats partners opposite', () => {
+    const network = new MemoryNetwork()
+    const host = makeHost(network)
+    host.setRules({ ...DEFAULT_RULES, jodi: true })
+    host.addBot()
+    host.addBot()
+    expect(host.start()).toBe(false) // three players can't make pairs
+    host.addBot()
+    const teams = () => Object.fromEntries(host.lobby.seats.map((s) => [s.name, s.team]))
+    expect(teams()).toEqual({ Inder: 0, 'Bot 1': 0, 'Bot 2': 1, 'Bot 3': 1 })
+    host.moveTeam('bot3')
+    expect(teams()).toEqual({ Inder: 0, 'Bot 1': 1, 'Bot 2': 1, 'Bot 3': 0 })
+    const order: string[] = []
+    expect(host.start()).toBe(true)
+    host.link(() => undefined).connect('host', (u) => {
+      if (!order.length) order.push(...u.view.players.map((p) => p.name))
+    })
+    // Inder and Bot 3 are a jodi, so they sit opposite
+    expect(order.indexOf('Bot 3') - order.indexOf('Inder')).toBe(2)
+    host.close()
+  })
+
+  it('reads Holi passes from other devices', () => {
+    expect(readClientMessage({ t: 'act', action: { type: 'holiPass', cardId: 4 } })).toEqual({ t: 'act', action: { type: 'holiPass', cardId: 4 } })
+    expect(readClientMessage({ t: 'act', action: { type: 'holiPass' } })).toBeNull()
+  })
+})

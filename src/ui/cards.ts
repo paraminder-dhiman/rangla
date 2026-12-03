@@ -1,5 +1,5 @@
 import { cardLabel, COLOURS, COLOUR_LABEL, type Card, type Colour } from '../engine/cards'
-import { colourShapeSVG } from './shapes'
+import { colourShapeSVG, holiSVG } from './shapes'
 
 export { SHAPE } from './shapes'
 
@@ -13,6 +13,11 @@ const fourShapes = (className: string, tone: 'fill' | 'ink') =>
   `<span class="${className}" aria-hidden="true">${COLOURS.map((c) => `<span class="tone-${tone} card--${c}">${colourShapeSVG(c)}</span>`).join('')}</span>`
 
 export function cardHTML(card: Card): string {
+  if (card.kind === 'holi') {
+    return `<div class="card card--wild card--holi" data-card="${card.id}">
+      ${holiSVG('holi-top')}${holiSVG('holi-mark')}${holiSVG('holi-big')}
+    </div>`
+  }
   if (card.kind === 'wild' || card.kind === 'wild4') {
     const four = card.kind === 'wild4'
     return `<div class="card card--wild" data-card="${card.id}">

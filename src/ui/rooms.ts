@@ -1,4 +1,4 @@
-import type { Rules } from '../engine/rules'
+import { JODI_SIZES, type Rules } from '../engine/rules'
 import { MAX_SEATS, cleanRoomCode, type LobbyState } from '../net/protocol'
 import type { ClientStatus } from '../net/room-client'
 import { avatarHTML } from './avatar'
@@ -77,6 +77,7 @@ export interface LobbyControls {
   rules?: Rules
   addBot?: () => void
   remove?: (id: string) => void
+  moveTeam?: (id: string) => void
   rulesChanged?: () => void
   start?: () => boolean
 }
@@ -88,6 +89,8 @@ const RULE_NAMES: [keyof Rules, string][] = [
   ['sevenZero', '7 swaps · 0 passes'],
   ['jumpIn', 'Jump-in'],
   ['wild4Challenge', 'Challenge a +4'],
+  ['holi', 'Holi cards'],
+  ['jodi', 'Jodi (2v2)'],
 ]
 
 function rulesSummary(r: Rules): string {
@@ -95,7 +98,8 @@ function rulesSummary(r: Rules): string {
     `${r.handSize} cards each`,
     r.stacking === 'off' ? 'No stacking' : r.stacking === 'same' ? 'Stack +2 on +2, +4 on +4' : 'Stack +2 and +4 together',
     ...RULE_NAMES.filter(([key]) => r[key]).map(([, name]) => name),
-    r.turnTimer ? `${r.turnTimer} second turns` : '',
+    r.fastTable ? 'Fast table · 5 second turns' : r.turnTimer ? `${r.turnTimer} second turns` : '',
+    r.daya ? `Daya · out at ${r.daya} cards` : '',
     r.mode === 'points' ? `Play to ${r.targetScore} points` : 'Single round',
     `${r.botLevel[0].toUpperCase()}${r.botLevel.slice(1)} bots`,
   ].filter(Boolean)
@@ -153,6 +157,13 @@ export class LobbyScreen implements Screen {
     }
 
     this.root.addEventListener('click', (event) => this.click(event))
+    this.root.addEventListener('keydown', (event) => {
+      const move = (event.target as HTMLElement).dataset?.move
+      if (move && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault()
+        controls.moveTeam?.(move)
+      }
+    })
     this.showStatus({ kind: host ? 'joined' : 'searching' })
   }
 
@@ -160,17 +171,17 @@ export class LobbyScreen implements Screen {
     this.lobby = lobby
     const me = this.controls.myId()
     const host = this.controls.isHost
+    const jodi = lobby.rules.jodi
 
     const count = $(this.root, '[data-count]')
     count.hidden = false
     count.textContent = `Players · ${lobby.seats.length} of ${MAX_SEATS}`
-    $(this.root, '[data-seats]').innerHTML = lobby.seats
-      .map((s) => {
+    const row = (s: LobbyState['seats'][number]) => {
         const tags = [s.isHost ? 'Host' : '', s.id === me ? 'You' : '', s.isBot ? 'Bot' : '', !s.connected && !s.isBot ? 'Reconnecting' : ''].filter(Boolean)
         const removable = host && !s.isHost
         const mine = s.id === me
         return `
-          <div class="player">
+          <div class="player ${jodi && host ? 'player--movable' : ''}" ${jodi && host ? `data-move="${s.id}" role="button" tabindex="0" aria-label="Move ${esc(s.name)} to the next jodi"` : ''}>
             ${mine
               ? `<button class="player__avatar player__avatar--me" data-act="look" aria-label="Change your look">${avatarHTML(s.avatar)}<span class="avatar-edit__badge">${PENCIL}</span></button>`
               : `<span class="player__avatar">${avatarHTML(s.avatar)}</span>`}
@@ -178,16 +189,30 @@ export class LobbyScreen implements Screen {
             ${tags.map((t) => `<span class="tag">${t}</span>`).join('')}
             ${removable ? `<button class="icon-btn icon-btn--small" data-remove="${s.id}" aria-label="Remove ${esc(s.name)}">${REMOVE}</button>` : ''}
           </div>`
-      })
-      .join('')
+    }
+
+    // With Jodi on, players show in their pairs · the host taps someone to move them to the next jodi
+    const seatsEl = $(this.root, '[data-seats]')
+    seatsEl.classList.toggle('jodis', jodi)
+    if (jodi) {
+      const teams = [...new Set(lobby.seats.map((s) => s.team))].sort((a, b) => a - b)
+      seatsEl.innerHTML =
+        teams
+          .map((team, i) => `<div class="jodi"><h3 class="jodi__title">Jodi ${i + 1}</h3>${lobby.seats.filter((s) => s.team === team).map(row).join('')}</div>`)
+          .join('') + (host ? '<p class="jodis__hint">Tap a player to move them to the next jodi</p>' : '')
+    } else {
+      seatsEl.innerHTML = lobby.seats.map(row).join('')
+    }
 
     const bot = this.root.querySelector<HTMLElement>('[data-act="bot"]')
     if (bot) bot.toggleAttribute('hidden', lobby.seats.length >= MAX_SEATS)
 
     if (!host) $(this.root, '[data-rules]').innerHTML = `<h2 class="group__title">House rules</h2><section class="group group--pad">${rulesSummary(lobby.rules)}</section>`
 
+    const count2 = lobby.seats.length
+    const blocked = count2 < 2 ? 'Add a player or bot to start' : jodi && !JODI_SIZES.includes(count2) ? 'Jodi needs 4, 6 or 8 players' : ''
     $(this.root, '[data-start]').innerHTML = host
-      ? `<button class="btn btn--primary" data-act="start" ${lobby.seats.length < 2 ? 'aria-disabled="true"' : ''}>${lobby.seats.length < 2 ? 'Add a player or bot to start' : 'Start game'}</button>`
+      ? `<button class="btn btn--primary" data-act="start" ${blocked ? 'aria-disabled="true"' : ''}>${blocked || 'Start game'}</button>`
       : '<p class="waiting">Waiting for the host to start</p>'
   }
 
@@ -217,6 +242,8 @@ export class LobbyScreen implements Screen {
     const target = event.target as HTMLElement
     const remove = target.closest<HTMLElement>('[data-remove]')?.dataset.remove
     if (remove) return this.controls.remove?.(remove)
+    const move = target.closest<HTMLElement>('[data-move]')?.dataset.move
+    if (move && !target.closest('[data-act="look"]')) return this.controls.moveTeam?.(move)
 
     const act = target.closest<HTMLElement>('[data-act]')?.dataset.act
     if (act === 'leave') this.controls.leave()
