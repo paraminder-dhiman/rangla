@@ -606,3 +606,6 @@
 @media (min-width: 900px) and (min-height: 560px) {
   .hand__card.is-picked { transform: translateY(-40px); }
 }
+
+/* Your own card count, beside your name */
+.me__count { flex: none; min-width: 22px; margin-left: -2px; padding: 1px 6px; border-radius: 10px; background: var(--ink); color: var(--on-ink); font-size: 12px; font-weight: 600; text-align: center; }

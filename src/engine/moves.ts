@@ -1,6 +1,7 @@
 import { isWild, sameFace, type Card, type Colour } from './cards'
 import { shuffle } from './random'
-import { emit, type DrawReason, type GameState, type HoliMove, type Player } from './state'
+import { emit, type ComboKind, type DrawReason, type GameState, type HoliMove, type Player } from './state'
+import type { Rules } from './rules'
 
 export type Action =
   | { type: 'play'; cardId: number; colour?: Colour; target?: string }
@@ -10,6 +11,7 @@ export type Action =
   | { type: 'catch' }
   | { type: 'challenge' }
   | { type: 'holiPass'; cardId: number }
+  | { type: 'playMany'; cardIds: number[]; target?: string }
 
 export type MoveResult = { ok: true } | { ok: false; reason: string }
 
@@ -129,6 +131,8 @@ function runAction(state: GameState, playerId: string, action: Action): MoveResu
       return challenge(state, playerId)
     case 'holiPass':
       return holiPick(state, playerId, action.cardId)
+    case 'playMany':
+      return playMany(state, playerId, action.cardIds, action.target)
   }
 }
 
@@ -346,6 +350,126 @@ function knockOuts(state: GameState): void {
     state.turn = nextIndex(state)
   }
   if (state.holi && holiWaiting(state).length === 0) finishHoli(state)
+}
+
+// ─── Rangoli runs and pairs ───────────────────────────────────
+
+// Two identical cards, or three or more same-colour numbers in a row · wilds never join in
+export function comboKind(cards: Card[], rules: Rules): ComboKind | null {
+  if (cards.some((c) => isWild(c))) return null
+  if (cards.length === 2 && rules.pairs) {
+    const [a, b] = cards
+    if (a.kind === b.kind && a.colour === b.colour && a.value === b.value) return 'pair'
+  }
+  if (cards.length >= 3 && rules.rangoli) {
+    if (cards.some((c) => c.kind !== 'number' || c.colour !== cards[0].colour)) return null
+    const values = cards.map((c) => c.value!).sort((a, b) => a - b)
+    if (values.every((v, i) => i === 0 || v === values[i - 1] + 1)) return 'run'
+  }
+  return null
+}
+
+// The order a combo goes down in · a run starts from whichever end can be played, the first-picked end if both can
+export function comboOrder(cards: Card[], rules: Rules, playable: (card: Card) => boolean): Card[] | null {
+  const kind = comboKind(cards, rules)
+  if (!kind) return null
+  if (kind === 'pair') {
+    const first = cards.find(playable)
+    return first ? [first, ...cards.filter((c) => c !== first)] : null
+  }
+  const up = [...cards].sort((a, b) => a.value! - b.value!)
+  const down = [...up].reverse()
+  const ends = [up, down].filter((order) => playable(order[0]))
+  if (!ends.length) return null
+  return ends.find((order) => order[0] === cards[0]) ?? ends[0]
+}
+
+// Could this card start a combo with something else in the hand · used to lift it instead of playing at once
+export function comboPossible(card: Card, hand: Card[], rules: Rules): boolean {
+  if (isWild(card)) return false
+  return hand.some((other) => {
+    if (other.id === card.id || isWild(other)) return false
+    if (rules.pairs && other.kind === card.kind && other.colour === card.colour && other.value === card.value) return true
+    return rules.rangoli && card.kind === 'number' && other.kind === 'number' && other.colour === card.colour && Math.abs(other.value! - card.value!) === 1
+  })
+}
+
+function playMany(state: GameState, playerId: string, cardIds: number[], target?: string): MoveResult {
+  if (state.winner) return fail('The game is over')
+  if (!Array.isArray(cardIds) || cardIds.length < 2) return fail('Pick more cards')
+  const playerIndex = indexOf(state, playerId)
+  if (playerIndex === -1) return fail('Unknown player')
+  if (playerIndex !== state.turn) return fail('Not your turn')
+  if (state.drawnCardId !== null) return fail('Play the card you drew, or pass')
+  const player = state.players[playerIndex]
+  if (new Set(cardIds).size !== cardIds.length) return fail('Pick different cards')
+  const cards = cardIds.map((id) => player.hand.find((c) => c.id === id))
+  if (cards.some((c) => !c)) return fail('Card not in hand')
+
+  const order = comboOrder(cards as Card[], state.rules, (c) => canPlay(c, state))
+  if (!order) return fail("Those cards don't go together")
+  const kind = comboKind(order, state.rules)!
+  const last = order[order.length - 1]
+
+  const isSeven = state.rules.sevenZero && last.kind === 'number' && last.value === 7
+  if (isSeven && player.hand.length > order.length) {
+    const targetIndex = target ? indexOf(state, target) : -1
+    if (targetIndex === -1 || targetIndex === playerIndex || state.players[targetIndex].out) return fail('Pick a player to swap with')
+  }
+
+  state.catchable = null
+  state.challenge = null
+  for (const card of order) {
+    player.hand = player.hand.filter((c) => c.id !== card.id)
+    state.discardPile.push(card)
+    emit(state, { type: 'play', playerId, card, jumpIn: false })
+  }
+  state.currentColour = last.colour!
+  emit(state, { type: 'combo', playerId, kind, count: order.length })
+
+  if (player.hand.length === 0) {
+    state.winner = playerId
+    state.pendingDraw = 0
+    state.pendingKind = null
+    emit(state, { type: 'win', playerId })
+    return OK
+  }
+  if (player.hand.length === 1 && !player.calledLast && state.rules.lastCardPenalty) state.catchable = playerId
+
+  if (kind === 'run' || last.kind === 'number') {
+    // A run, or a pair of numbers · only the last card's 7 or 0 counts
+    applyEffect(state, last, false, target)
+    return OK
+  }
+
+  // A pair of action cards · the effect lands twice
+  const others = activePlayers(state).length - 1
+  switch (last.kind) {
+    case 'skip': {
+      const skipped = Math.min(2, others)
+      for (let i = 1; i <= skipped; i++) emit(state, { type: 'skip', playerId: state.players[nextIndex(state, i)].id })
+      state.turn = nextIndex(state, skipped + 1)
+      return OK
+    }
+    case 'reverse':
+      // Two reverses keep the direction · with two players each one is a skip, so it comes back to you
+      for (let i = 0; i < 2; i++) {
+        state.direction = state.direction === 1 ? -1 : 1
+        emit(state, { type: 'reverse', direction: state.direction })
+      }
+      state.turn = others === 1 ? playerIndex : nextIndex(state)
+      return OK
+    case 'draw2':
+      if (state.rules.stacking !== 'off') {
+        addPending(state, 2, 'draw2')
+        addPending(state, 2, 'draw2')
+        state.turn = nextIndex(state)
+      } else {
+        hitNext(state, 4)
+      }
+      return OK
+  }
+  return OK
 }
 
 function addPending(state: GameState, amount: number, kind: 'draw2' | 'wild4'): void {

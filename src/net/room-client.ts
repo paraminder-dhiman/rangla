@@ -85,8 +85,9 @@ export class RoomClient {
   }
 
   // Changing your look in the lobby · the host treats a repeat hello as an update
-  updateLook(avatar: string): void {
+  updateLook(avatar: string, name?: string): void {
     this.me.avatar = avatar
+    if (name) this.me.name = name
     if (this.host) this.hello(this.host)
   }
 

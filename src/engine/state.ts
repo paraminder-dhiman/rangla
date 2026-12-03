@@ -23,6 +23,8 @@ export interface Seat {
   team?: number
 }
 
+export type ComboKind = 'run' | 'pair'
+
 export interface HoliMove {
   from: string
   to: string
@@ -53,6 +55,7 @@ export type EventBody =
   | { type: 'catch'; playerId: string; byId: string }
   | { type: 'challenge'; challengerId: string; offenderId: string; guilty: boolean }
   | { type: 'reshuffle' }
+  | { type: 'combo'; playerId: string; kind: ComboKind; count: number }
   | { type: 'holi'; playerId: string }
   | { type: 'holiPass'; moves: HoliMove[] }
   | { type: 'out'; playerId: string; count: number }

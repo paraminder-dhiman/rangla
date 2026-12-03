@@ -22,6 +22,9 @@ export interface Rules {
   daya: Daya
   fastTable: boolean
   jodi: boolean
+  // 0.6 · play several cards at once
+  rangoli: boolean
+  pairs: boolean
 }
 
 export const DEFAULT_RULES: Rules = {
@@ -41,6 +44,8 @@ export const DEFAULT_RULES: Rules = {
   daya: 0,
   fastTable: false,
   jodi: false,
+  rangoli: false,
+  pairs: false,
 }
 
 export const MIN_PLAYERS = 2
@@ -78,6 +83,8 @@ export function sanitizeRules(input: unknown): Rules {
     daya: oneOf(Number(raw.daya), [0, 20, 25, 30] as const, DEFAULT_RULES.daya),
     fastTable: bool('fastTable'),
     jodi: bool('jodi'),
+    rangoli: bool('rangoli'),
+    pairs: bool('pairs'),
   }
 }
 

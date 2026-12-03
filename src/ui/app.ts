@@ -142,10 +142,12 @@ export function startApp(root: HTMLElement): void {
       link: roomLink(roomHost.code, shareBase()),
       leave: home,
       myLook: () => prefs.avatar,
-      changeLook: (code) => {
+      myName: () => prefs.name,
+      changeLook: (code, name) => {
         prefs.avatar = code
+        if (name) prefs.name = name
         savePrefs()
-        roomHost.setLook(code)
+        roomHost.setLook(code, name)
       },
       rules,
       addBot: () => roomHost.addBot(),
@@ -184,10 +186,12 @@ export function startApp(root: HTMLElement): void {
         link: roomLink(code, shareBase()),
         leave: home,
         myLook: () => prefs.avatar,
-        changeLook: (look) => {
+        myName: () => prefs.name,
+        changeLook: (look, name) => {
           prefs.avatar = look
+          if (name) prefs.name = name
           savePrefs()
-          joined.updateLook(look)
+          joined.updateLook(look, name)
         },
       })
       if (joined.lobby) lobby.setLobby(joined.lobby)

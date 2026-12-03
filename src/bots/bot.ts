@@ -19,8 +19,49 @@ export function chooseTurn(view: PlayerView, level: BotLevel): Action {
   if (playable.length === 0) return { type: 'draw' }
   if (view.pendingDraw > 0 && level === 'easy' && chance(0.5)) return { type: 'draw' }
 
+  // Runs and pairs get rid of more cards in one go · easy bots only spot them some of the time
+  const combo = bestCombo(view, playable)
+  if (combo && (level !== 'easy' || chance(0.4))) {
+    const action: Action = { type: 'playMany', cardIds: combo.map((c) => c.id) }
+    const last = combo[combo.length - 1]
+    if (view.rules.sevenZero && last.kind === 'number' && last.value === 7) action.target = chooseSwap(view, level)
+    return action
+  }
+
   const card = level === 'easy' ? pick(playable) : bestCard(view, playable, level)
   return playAction(view, card, level)
+}
+
+// The longest run or pair that starts from a playable card
+function bestCombo(view: PlayerView, playable: Card[]): Card[] | null {
+  const rules = view.rules
+  if (!rules.rangoli && !rules.pairs) return null
+  let best: Card[] | null = null
+  for (const first of playable) {
+    if (isWild(first)) continue
+    if (rules.pairs) {
+      const twin = view.hand.find((c) => c.id !== first.id && c.kind === first.kind && c.colour === first.colour && c.value === first.value)
+      if (twin && (!best || best.length < 2)) best = [first, twin]
+    }
+    if (rules.rangoli && first.kind === 'number') {
+      for (const step of [1, -1]) {
+        const run = [first]
+        for (;;) {
+          const want = run[run.length - 1].value! + step
+          const next = view.hand.find((c) => c.kind === 'number' && c.colour === first.colour && c.value === want)
+          if (!next) break
+          run.push(next)
+        }
+        if (run.length >= 3 && (!best || run.length > best.length)) best = run
+      }
+    }
+  }
+  // Don't hit your own partner with a pair of skips or +2s
+  if (best && view.jodi && best[0].kind !== 'number' && best[0].kind !== 'reverse') {
+    const me = view.players.find((p) => p.id === view.you)!
+    if (nextPlayer(view).team === me.team) return null
+  }
+  return best
 }
 
 function playAction(view: PlayerView, card: Card, level: BotLevel): Action {

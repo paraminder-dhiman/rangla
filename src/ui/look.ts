@@ -1,5 +1,5 @@
 import { AVATAR_COLOURS, AVATAR_EXTRAS, AVATAR_FACES, AVATAR_SHAPES, lookCode, lookHTML, parseLook, type Look } from './avatar'
-import { el } from './dom'
+import { el, esc } from './dom'
 
 const ROWS: { key: keyof Look; title: string; options: readonly string[] }[] = [
   { key: 'shape', title: 'Shape', options: AVATAR_SHAPES },
@@ -15,8 +15,8 @@ const label = (value: string) => LABELS[value] ?? value[0].toUpperCase() + value
 
 const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]
 
-// "Your look" · pick a shape, colour, face and extra, with a big live preview
-export function openLookSheet(current: string, onDone: (code: string) => void): void {
+// "Your look" · pick a shape, colour, face and extra, with a big live preview · in a lobby, your name too
+export function openLookSheet(current: string, onDone: (code: string, name?: string) => void, name?: string): void {
   let look: Look = parseLook(current) ?? { shape: 'circle', colour: 'indigo', face: 'smile', extra: 'none' }
 
   const sheet = el(`
@@ -27,6 +27,7 @@ export function openLookSheet(current: string, onDone: (code: string) => void): 
           <button class="btn btn--ghost btn--small" data-shuffle>Shuffle</button>
         </div>
         <div class="look__preview" data-preview></div>
+        ${name !== undefined ? `<label class="look__name"><span class="look__title">Name</span><input class="field__input" data-name maxlength="16" autocomplete="nickname" value="${esc(name)}" /></label>` : ''}
         <div data-rows></div>
         <button class="btn btn--primary" data-done>Done</button>
       </div>
@@ -48,8 +49,10 @@ export function openLookSheet(current: string, onDone: (code: string) => void): 
   }
 
   const close = (save: boolean) => {
+    window.removeEventListener('keydown', onKey)
+    const typed = sheet.querySelector<HTMLInputElement>('[data-name]')?.value.trim().slice(0, 16)
     sheet.remove()
-    if (save) onDone(lookCode(look))
+    if (save) onDone(lookCode(look), name === undefined ? undefined : typed || name)
   }
 
   sheet.addEventListener('click', (event) => {
@@ -67,10 +70,8 @@ export function openLookSheet(current: string, onDone: (code: string) => void): 
     }
   })
   const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      window.removeEventListener('keydown', onKey)
-      close(false)
-    }
+    if (event.key === 'Escape') close(false)
+    if (event.key === 'Enter' && (event.target as HTMLElement).matches('[data-name]')) close(true)
   }
   window.addEventListener('keydown', onKey)
 

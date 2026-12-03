@@ -4,7 +4,7 @@ import { jodiOn, sanitizeRules, type Rules } from '../engine/rules'
 import type { Seat } from '../engine/state'
 import { GameHost, type HostOptions, type HostUpdate } from '../game/host'
 import type { TableLink } from '../game/link'
-import { MAX_SEATS, PROTOCOL, readClientMessage, type HostMessage, type LobbyState, type SeatInfo } from './protocol'
+import { cleanName, MAX_SEATS, PROTOCOL, readClientMessage, type HostMessage, type LobbyState, type SeatInfo } from './protocol'
 import type { Transport } from './transport'
 
 interface RoomSeat {
@@ -99,11 +99,12 @@ export class RoomHost {
     this.lobbyChanged()
   }
 
-  // The host changed their look in the lobby
-  setLook(avatar: string): void {
+  // The host changed their look or name in the lobby
+  setLook(avatar: string, name?: string): void {
     const clean = sanitizeAvatar(avatar)
     if (this.game || !clean) return
     this.seats[0].avatar = clean
+    if (name) this.seats[0].name = cleanName(name)
     this.lobbyChanged()
   }
 

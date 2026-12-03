@@ -6,8 +6,8 @@ import type { Rules } from '../engine/rules'
 import type { HostUpdate } from '../game/host'
 
 // Bump this whenever messages change shape · older apps then see "please update" instead of breaking mid-game
-// 2 · Holi cards, Daya, fast table and Jodi (0.5)
-export const PROTOCOL = 2
+// 2 · Holi cards, Daya, fast table and Jodi (0.5) · 3 · Rangoli runs and pairs (0.6)
+export const PROTOCOL = 3
 
 export const APP_ID = 'io.github.paraminder-dhiman.rangla'
 export const MAX_SEATS = 10
@@ -87,6 +87,13 @@ export function readClientMessage(data: unknown): ClientMessage | null {
         }
       case 'holiPass':
         return typeof a.cardId === 'number' ? { t: 'act', action: { type: 'holiPass', cardId: a.cardId } } : null
+      case 'playMany': {
+        const ids = a.cardIds
+        if (!Array.isArray(ids) || ids.length < 2 || ids.length > 15 || !ids.every((id) => typeof id === 'number')) return null
+        const action: Action = { type: 'playMany', cardIds: ids as number[] }
+        if (typeof a.target === 'string') action.target = a.target
+        return { t: 'act', action }
+      }
       case 'draw':
       case 'pass':
       case 'callLast':

@@ -71,7 +71,8 @@ export interface LobbyControls {
   myId: () => string | null
   link: string
   leave: () => void
-  changeLook: (code: string) => void
+  changeLook: (code: string, name?: string) => void
+  myName: () => string
   myLook: () => string
   // Host only
   rules?: Rules
@@ -91,6 +92,8 @@ const RULE_NAMES: [keyof Rules, string][] = [
   ['wild4Challenge', 'Challenge a +4'],
   ['holi', 'Holi cards'],
   ['jodi', 'Jodi (2v2)'],
+  ['rangoli', 'Rangoli run'],
+  ['pairs', 'Pairs'],
 ]
 
 function rulesSummary(r: Rules): string {
@@ -185,7 +188,9 @@ export class LobbyScreen implements Screen {
             ${mine
               ? `<button class="player__avatar player__avatar--me" data-act="look" aria-label="Change your look">${avatarHTML(s.avatar)}<span class="avatar-edit__badge">${PENCIL}</span></button>`
               : `<span class="player__avatar">${avatarHTML(s.avatar)}</span>`}
-            <span class="player__name">${esc(s.name)}</span>
+            ${mine
+              ? `<button class="player__name player__name--me" data-act="look" aria-label="Change your name">${esc(s.name)}</button>`
+              : `<span class="player__name">${esc(s.name)}</span>`}
             ${tags.map((t) => `<span class="tag">${t}</span>`).join('')}
             ${removable ? `<button class="icon-btn icon-btn--small" data-remove="${s.id}" aria-label="Remove ${esc(s.name)}">${REMOVE}</button>` : ''}
           </div>`
@@ -247,7 +252,7 @@ export class LobbyScreen implements Screen {
 
     const act = target.closest<HTMLElement>('[data-act]')?.dataset.act
     if (act === 'leave') this.controls.leave()
-    if (act === 'look') openLookSheet(this.controls.myLook(), (code) => this.controls.changeLook(code))
+    if (act === 'look') openLookSheet(this.controls.myLook(), (code, name) => this.controls.changeLook(code, name), this.controls.myName())
     if (act === 'bot') this.controls.addBot?.()
     if (act === 'start' && target.closest('[aria-disabled="true"]') === null) this.controls.start?.()
     if (act === 'copy') {

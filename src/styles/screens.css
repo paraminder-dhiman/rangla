@@ -382,3 +382,8 @@
 .player--movable { cursor: pointer; border-radius: 10px; }
 .player--movable:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .jodis__hint { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; }
+
+/* Your own name in the lobby is a button that opens the look sheet */
+.player__name--me { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted 1.5px; text-underline-offset: 4px; }
+.look__name { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 2px; }
+.look__name .look__title { margin: 0; }

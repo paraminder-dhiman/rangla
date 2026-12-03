@@ -1,5 +1,5 @@
 import { cardLabel, COLOURS, isWild, type Card, type Colour } from '../engine/cards'
-import type { Action } from '../engine/moves'
+import { comboOrder, comboPossible, type Action } from '../engine/moves'
 import type { GameEvent } from '../engine/state'
 import type { PlayerView } from '../engine/view'
 import type { HostUpdate, MatchInfo } from '../game/host'
@@ -70,6 +70,8 @@ export class TableScreen implements Screen {
   private lastTurn: string | null = null
   // Tap twice to play · the card lifted by the first tap, and whether the last tap was a finger
   private selected: number | null = null
+  // More cards lifted after the first, for a Rangoli run or a pair
+  private extra: number[] = []
   private touch = false
   private stopReactions: (() => void) | null = null
   // Drag and drop · a press becomes a drag once it moves far enough, otherwise it stays a tap
@@ -233,6 +235,7 @@ export class TableScreen implements Screen {
     this.root.classList.toggle('is-my-turn', myTurn)
     this.root.dataset.colour = view.currentColour
     if (!view.hand.some((c) => c.id === this.selected && this.tappable(view, c.id))) this.selected = null
+    this.extra = this.selected === null || this.passing(view) || view.turn !== this.me ? [] : this.extra.filter((id) => view.hand.some((c) => c.id === id))
 
     const direction = $(this.root, '[data-direction]')
     if (direction.classList.contains('is-reversed') !== (view.direction === -1)) {
@@ -296,6 +299,7 @@ export class TableScreen implements Screen {
     $(this.root, '[data-me-head]').innerHTML = `
       <span class="me__avatar">${avatarHTML(me.avatar)}</span>
       <span class="me__name ${myTurn ? 'is-turn' : ''}">${esc(me.name)}</span>
+      ${me.out ? '' : `<span class="seat__count me__count" aria-label="${me.count} ${me.count === 1 ? 'card' : 'cards'}">${me.count}</span>`}
       ${myTurn ? `<span class="turn-pill turn-pill--${view.currentColour}">Your turn</span>` : ''}
       ${me.calledLast && me.count === 1 ? '<span class="seat__badge">Last card</span>' : ''}
       ${view.catchable === this.me ? '<span class="me__warn">Call it before someone catches you</span>' : ''}
@@ -313,7 +317,7 @@ export class TableScreen implements Screen {
       .map((card, i) => {
         const playable = this.tappable(view, card.id)
         const key = i < 9 ? String(i + 1) : i === 9 ? '0' : ''
-        const selected = card.id === this.selected
+        const selected = card.id === this.selected || this.extra.includes(card.id)
         const dragged = this.drag?.ghost && this.drag.cardId === card.id
         const gift = this.gift && this.gift.cardId === card.id && Date.now() < this.gift.until ? this.gift : null
         // Still in the air · the card shows once it lands
@@ -461,6 +465,14 @@ export class TableScreen implements Screen {
         : ''
     const call = `<button class="btn btn--primary ${remind}" data-act="last" aria-keyshortcuts="L" ${canCall ? '' : 'aria-disabled="true"'}>Last card</button>`
     const challenge = view.canChallenge ? '<button class="btn btn--accent" data-act="challenge" aria-keyshortcuts="C">Challenge</button>' : ''
+
+    // Two or more cards lifted · the main button plays them all, or says what the run still needs
+    if (myTurn && this.selected !== null && this.extra.length > 0) {
+      const ready = this.comboReady(view)
+      const count = this.extra.length + 1
+      const label = ready ? `Play ${count} cards` : count === 2 ? 'Add 1 more for a run' : "These don't go together"
+      main = `<button class="btn btn--accent" data-act="combo" aria-keyshortcuts="Enter" ${ready ? '' : 'aria-disabled="true"'}>${label}</button>`
+    }
     return `${main}${challenge}${call}`
   }
 
@@ -511,6 +523,9 @@ export class TableScreen implements Screen {
 
     const cardButton = target.closest<HTMLElement>('[data-card]')
     if (cardButton && cardButton.closest('[data-hand]')) return void this.tapCard(Number(cardButton.dataset.card), cardButton, this.touch)
+    // The combo button plays the lifted cards, so it runs before a tap elsewhere puts them down
+    const combo = target.closest<HTMLElement>('[data-act="combo"]')
+    if (combo) return combo.getAttribute('aria-disabled') === 'true' ? void shake(combo) : void this.playCombo()
     if (this.selected !== null) this.select(null)
 
     const seat = target.closest<HTMLElement>('[data-seat]')
@@ -535,6 +550,8 @@ export class TableScreen implements Screen {
         return void this.send({ type: 'callLast' })
       case 'challenge':
         return void this.send({ type: 'challenge' })
+      case 'combo':
+        return void this.playCombo()
       case 'leave':
         return void this.confirmLeave()
       case 'settings':
@@ -557,10 +574,16 @@ export class TableScreen implements Screen {
 
     if (/^[0-9]$/.test(key)) {
       const index = key === '0' ? 9 : Number(key) - 1
-      const button = this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]')[index]
+      const button = this.root.querySelectorAll<HTMLElement>('[data-hand] .hand__card')[index]
       if (button) void this.tapCard(Number(button.dataset.card), button, false)
       return
     }
+
+    if (key === 'enter' && this.extra.length > 0) {
+      event.preventDefault()
+      return void this.playCombo()
+    }
+    if (key === 'escape' && this.selected !== null) return this.select(null)
 
     const map: Record<string, string> = { d: 'draw', ' ': 'pass', l: 'last', c: 'challenge', r: 'react' }
     const name = map[key]
@@ -577,18 +600,69 @@ export class TableScreen implements Screen {
     const view = this.view!
     const card = view.hand.find((c) => c.id === cardId)
     if (!card) return
+
+    // Runs and pairs · with a card lifted, tapping another that fits adds it, and tapping a lifted one puts it back
+    const combos = (view.rules.rangoli || view.rules.pairs) && view.turn === this.me && !view.holi && view.drawnCardId === null
+    if (combos && this.selected !== null && cardId !== this.selected) {
+      if (this.extra.includes(cardId)) return this.select(this.selected, this.extra.filter((id) => id !== cardId))
+      if (this.canAdd(view, cardId)) return this.select(this.selected, [...this.extra, cardId])
+    }
+    if (combos && this.selected === cardId && this.extra.length > 0) {
+      // Putting back the first card · the next one leads, if it can be played
+      const [lead, ...rest] = this.extra
+      return this.tappable(view, lead) ? this.select(lead, rest) : this.select(null)
+    }
+
     if (!this.tappable(view, cardId)) {
       this.select(null)
       return void shake(button)
     }
     // On a touch screen the first tap only lifts the card, so a stray tap never plays it · the fast table skips this
-    if (touch && prefs.settings.tapTwice && !view.rules.fastTable && this.selected !== cardId) return this.select(cardId)
+    // With runs or pairs on, a card that could lead one lifts first everywhere, so more can be added
+    const lift = (touch && prefs.settings.tapTwice && !view.rules.fastTable) || (combos && comboPossible(card, view.hand, view.rules))
+    if (lift && this.selected !== cardId) return this.select(cardId)
     this.select(null)
 
     if (this.passing(view)) return this.send({ type: 'holiPass', cardId })
 
     const action = await this.playAction(cardId)
     if (action) this.send(action)
+  }
+
+  private selection(view: PlayerView): Card[] {
+    return [this.selected!, ...this.extra].map((id) => view.hand.find((c) => c.id === id)).filter((c): c is Card => !!c)
+  }
+
+  // Can this card join the lifted ones · a twin for a pair, or the next number up or down for a run
+  private canAdd(view: PlayerView, cardId: number): boolean {
+    const card = view.hand.find((c) => c.id === cardId)
+    const chosen = this.selection(view)
+    if (!card || isWild(card) || !chosen.length) return false
+    const rules = view.rules
+    const first = chosen[0]
+    if (rules.pairs && chosen.length === 1 && card.kind === first.kind && card.colour === first.colour && card.value === first.value) return true
+    if (!rules.rangoli || card.kind !== 'number' || chosen.some((c) => c.kind !== 'number' || c.colour !== card.colour)) return false
+    const values = chosen.map((c) => c.value!)
+    return card.value === Math.min(...values) - 1 || card.value === Math.max(...values) + 1
+  }
+
+  private comboReady(view: PlayerView): boolean {
+    return comboOrder(this.selection(view), view.rules, (c) => view.playable.includes(c.id)) !== null
+  }
+
+  private async playCombo(): Promise<void> {
+    const view = this.view!
+    const order = comboOrder(this.selection(view), view.rules, (c) => view.playable.includes(c.id))
+    if (!order) return
+    const action: Action = { type: 'playMany', cardIds: order.map((c) => c.id) }
+    const last = order[order.length - 1]
+    if (view.rules.sevenZero && last.kind === 'number' && last.value === 7 && view.hand.length > order.length) {
+      const target = await this.pickPlayer()
+      if (!target) return
+      action.target = target
+    }
+    this.select(null)
+    this.send(action)
   }
 
   // Builds the play · asks for a colour on wilds and who to swap with on 7s · null if the player backs out
@@ -668,11 +742,15 @@ export class TableScreen implements Screen {
     ).onfinish = () => bubble.remove()
   }
 
-  private select(cardId: number | null): void {
+  private select(cardId: number | null, extra: number[] = []): void {
     this.selected = cardId
-    for (const button of this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]')) {
-      button.classList.toggle('is-selected', Number(button.dataset.card) === cardId)
+    this.extra = cardId === null ? [] : extra
+    for (const button of this.root.querySelectorAll<HTMLElement>('[data-hand] .hand__card')) {
+      const id = Number(button.dataset.card)
+      button.classList.toggle('is-selected', id === cardId || this.extra.includes(id))
     }
+    const view = this.view
+    if (view) $(this.root, '[data-actions]').innerHTML = this.actionsHTML(view, view.turn === this.me && !view.winner && !view.holi)
     // Wait for the card to finish lifting before the arrow points from it
     setTimeout(() => this.holiHints(), 180)
   }
@@ -883,7 +961,7 @@ export class TableScreen implements Screen {
   private snapshot(): Snapshot {
     const cards = new Map<number, DOMRect>()
     const seats = new Map<string, DOMRect>()
-    this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]').forEach((b) => cards.set(Number(b.dataset.card), b.getBoundingClientRect()))
+    this.root.querySelectorAll<HTMLElement>('[data-hand] .hand__card').forEach((b) => cards.set(Number(b.dataset.card), b.getBoundingClientRect()))
     this.root.querySelectorAll<HTMLElement>('[data-seat]').forEach((s) => seats.set(s.dataset.seat!, s.querySelector('.seat__avatar')!.getBoundingClientRect()))
     seats.set(this.me, $(this.root, '[data-hand]').getBoundingClientRect())
     let draw = this.root.querySelector('.pile--draw .card')?.getBoundingClientRect()
@@ -1105,7 +1183,7 @@ export class TableScreen implements Screen {
     const from = this.root.querySelector('.pile--draw .card')?.getBoundingClientRect()
     if (!this.view || !from || reducedMotion()) return
 
-    const mine = [...this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]')]
+    const mine = [...this.root.querySelectorAll<HTMLElement>('[data-hand] .hand__card')]
     this.dealing = true
     for (const button of mine) button.style.opacity = '0'
 
@@ -1263,6 +1341,8 @@ export class TableScreen implements Screen {
         return event.guilty ? `${who(event.challengerId)} caught a bluff` : `${who(event.challengerId)} lost a challenge · +6`
       case 'reshuffle':
         return 'Pile reshuffled'
+      case 'combo':
+        return `${who(event.playerId)} played ${event.kind === 'run' ? `a Rangoli run of ${event.count}` : 'a pair'}`
       case 'holi':
         return `Holi · everyone passes a card`
       case 'holiPass': {

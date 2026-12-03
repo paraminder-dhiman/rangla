@@ -234,6 +234,8 @@ export function rulesHTML(r: Rules): string {
         ], rule('daya'))}
         ${toggle('data-rule', 'fastTable', 'Fast table', '5-second turns · a bot plays if time runs out', r.fastTable)}
         ${toggle('data-rule', 'jodi', 'Jodi (2v2)', 'Teams of two, partners sit opposite · needs 4, 6 or 8 players', r.jodi)}
+        ${toggle('data-rule', 'rangoli', 'Rangoli run', 'Play 3 or more same-colour numbers in a row at once', r.rangoli)}
+        ${toggle('data-rule', 'pairs', 'Pairs', 'Play two identical cards together · their effects add up', r.pairs)}
       </section>
 
 `

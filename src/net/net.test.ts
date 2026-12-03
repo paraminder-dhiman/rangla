@@ -185,6 +185,13 @@ describe('looks', () => {
     await flush()
 
     expect(host.lobby.seats.map((s) => s.avatar)).toEqual(['square-sage-grin-cap', 'triangle-rani-wink-crown'])
+
+    // Names change the same way, and the guest sees the host's new name too
+    a.updateLook('triangle-rani-wink-crown', 'Meeru')
+    host.setLook('square-sage-grin-cap', 'Inder D')
+    await flush()
+    expect(host.lobby.seats.map((s) => s.name)).toEqual(['Inder D', 'Meeru'])
+    expect(a.lobby?.seats.map((s) => s.name)).toEqual(['Inder D', 'Meeru'])
     host.close()
   })
 })
