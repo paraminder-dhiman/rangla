@@ -89,7 +89,11 @@ export class TableScreen implements Screen {
   private readonly onResize = () => {
     this.placeActions()
     this.layoutHand()
+    this.holiHints()
   }
+  // The card a Holi pass just gave you · it stays lifted and glowing for a moment
+  private gift: { cardId: number; from: string; lands: number; until: number } | null = null
+  private giftTimer: ReturnType<typeof setTimeout> | null = null
   private readonly onKey = (event: KeyboardEvent) => this.keyboard(event)
   private readonly onVisible = () => {
     if (!document.hidden) document.title = TITLE
@@ -155,6 +159,8 @@ export class TableScreen implements Screen {
     this.stopReactions?.()
     window.removeEventListener('resize', this.onResize)
     window.removeEventListener('keydown', this.onKey)
+    document.querySelector('.holi-hints')?.remove()
+    if (this.giftTimer) clearTimeout(this.giftTimer)
     document.removeEventListener('visibilitychange', this.onVisible)
     document.title = TITLE
     if (this.resultsTimer) clearTimeout(this.resultsTimer)
@@ -309,7 +315,12 @@ export class TableScreen implements Screen {
         const key = i < 9 ? String(i + 1) : i === 9 ? '0' : ''
         const selected = card.id === this.selected
         const dragged = this.drag?.ghost && this.drag.cardId === card.id
-        return `<button class="hand__card ${playable ? 'is-playable' : ''} ${selected ? 'is-selected' : ''} ${dragged ? 'is-dragged' : ''}" data-card="${card.id}" aria-label="${cardLabel(card)}${playable ? ' · playable' : ''}" ${key ? `aria-keyshortcuts="${key}"` : ''}>${cardHTML(card)}${key ? `<span class="hand__key">${key}</span>` : ''}</button>`
+        const gift = this.gift && this.gift.cardId === card.id && Date.now() < this.gift.until ? this.gift : null
+        // Still in the air · the card shows once it lands
+        const landing = gift && Date.now() < gift.lands
+        // The card you picked for Holi waits, lifted, until everyone has picked
+        const picked = view.holi?.picked === card.id
+        return `<button ${landing ? 'style="opacity: 0"' : ''} class="hand__card ${playable ? 'is-playable' : ''} ${selected ? 'is-selected' : ''} ${dragged ? 'is-dragged' : ''} ${gift && !landing ? 'is-gift' : ''} ${picked ? 'is-picked' : ''}" data-card="${card.id}" aria-label="${cardLabel(card)}${playable ? ' · playable' : ''}${gift ? ` · from ${esc(this.name(gift.from))}` : ''}" ${key ? `aria-keyshortcuts="${key}"` : ''}>${cardHTML(card)}${key ? `<span class="hand__key">${key}</span>` : ''}${gift && !landing ? `<span class="gift-tag">From ${esc(this.name(gift.from))}</span>` : ''}${picked ? `<span class="gift-tag gift-tag--to">To ${esc(this.name(this.neighbour(view, 1)))}</span>` : ''}</button>`
       })
       .join('')
     this.layoutHand()
@@ -317,6 +328,97 @@ export class TableScreen implements Screen {
     $(this.root, '[data-actions]').innerHTML = this.actionsHTML(view, myTurn)
 
     $(this.root, '[data-log]').innerHTML = this.log.map((line) => `<li>${esc(line)}</li>`).join('')
+    this.holiHints()
+  }
+
+  // The seat next to you in the direction of play, or the one before you · knocked out players are stepped over
+  private neighbour(view: PlayerView, steps: 1 | -1): string {
+    const count = view.players.length
+    let index = view.players.findIndex((p) => p.id === this.me)
+    for (let i = 0; i < count; i++) {
+      index = (((index + view.direction * steps) % count) + count) % count
+      if (!view.players[index].out) break
+    }
+    return view.players[index].id
+  }
+
+  // While you pick a Holi card · tags on who gets your card and who passes to you, and an arrow from a lifted card
+  private holiHints(): void {
+    document.querySelector('.holi-hints')?.remove()
+    const view = this.view
+    if (!view || !this.passing(view)) return
+    const to = this.neighbour(view, 1)
+    const from = this.neighbour(view, -1)
+    const layer = el('<div class="holi-hints" aria-hidden="true"></div>')
+    const tag = (id: string, text: string, kind: string) => {
+      const avatar = this.seatEl(id)?.querySelector('.seat__avatar')?.getBoundingClientRect()
+      if (!avatar) return
+      const t = el(`<span class="holi-tag holi-tag--${kind}">${text}</span>`)
+      t.style.left = `${avatar.left + avatar.width / 2}px`
+      t.style.top = `${avatar.top - 6}px`
+      layer.append(t)
+    }
+    if (to === from) tag(to, 'Swaps a card with you', 'to')
+    else {
+      tag(to, 'Gets your card', 'to')
+      tag(from, 'Passes to you', 'from')
+    }
+
+    const lifted = this.selected !== null ? this.root.querySelector<HTMLElement>(`[data-hand] [data-card="${this.selected}"] .card`) : null
+    const target = this.seatEl(to)?.querySelector('.seat__avatar')
+    if (lifted && target) {
+      const a = lifted.getBoundingClientRect()
+      const b = target.getBoundingClientRect()
+      const sx = a.left + a.width / 2
+      const sy = a.top - 10
+      const ex = b.left + b.width / 2
+      const ey = b.bottom + 34
+      const bend = sx < window.innerWidth / 2 ? 80 : -80
+      layer.insertAdjacentHTML(
+        'beforeend',
+        `<svg class="holi-arrow" width="${window.innerWidth}" height="${window.innerHeight}"><defs><marker id="holi-head" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" fill="var(--marigold)"/></marker></defs><path d="M${sx} ${sy} Q${(sx + ex) / 2 + bend} ${(sy + ey) / 2} ${ex} ${ey}" fill="none" stroke="var(--marigold)" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 10" marker-end="url(#holi-head)"/></svg>`,
+      )
+    }
+    document.body.append(layer)
+  }
+
+  // Cards move round the table at once · yours face up to the next seat, the rest face down, and the one you get turns over as it lands
+  private holiPass(moves: Extract<GameEvent, { type: 'holiPass' }>['moves'], before: Snapshot): void {
+    const duration = motion.flyDuration * 2.2
+    for (const move of moves) {
+      const fromAvatar = before.seats.get(move.from)
+      const toAvatar = this.seatEl(move.to)?.querySelector('.seat__avatar')?.getBoundingClientRect()
+      if (move.from === this.me) {
+        const rect = before.cards.get(move.card.id)
+        ghost(rect, toAvatar, 0, { html: cardHTML(move.card), endScale: toAvatar && rect ? toAvatar.width / rect.width : 0.35, fade: false, duration, arc: 40 })
+      } else if (move.to === this.me) {
+        const button = this.root.querySelector<HTMLElement>(`[data-hand] [data-card="${move.card.id}"]`)
+        if (!button || !fromAvatar || reducedMotion()) continue
+        const to = button.getBoundingClientRect()
+        const start = new DOMRect(fromAvatar.left, fromAvatar.top, fromAvatar.width, fromAvatar.width * 1.5)
+        ghost(start, to, 120, { endScale: to.width / start.width, fade: false, duration, arc: 40 })
+      } else {
+        ghost(fromAvatar, toAvatar, 80, { endScale: 1, fade: false, duration, arc: 30 })
+      }
+    }
+
+    // The card you got stays lifted with a tag for two seconds once it lands
+    const got = moves.find((m) => m.to === this.me)
+    if (!got) return
+    const flight = reducedMotion() ? 0 : 120 + duration
+    this.gift = { cardId: got.card.id, from: got.from, lands: Date.now() + flight, until: Date.now() + flight + 2000 }
+    if (this.giftTimer) clearTimeout(this.giftTimer)
+    this.render()
+    setTimeout(() => {
+      if (!this.view) return
+      this.render()
+      // It lands face down and turns over, like the deal
+      this.root.querySelector<HTMLElement>(`[data-hand] [data-card="${got.card.id}"] .card`)?.animate([{ transform: 'rotateY(90deg)' }, {}], { duration: 220, easing: motion.ease })
+    }, flight)
+    this.giftTimer = setTimeout(() => {
+      this.gift = null
+      if (this.view) this.render()
+    }, flight + 2000)
   }
 
   private statusHTML(view: PlayerView, myTurn: boolean): string {
@@ -571,6 +673,8 @@ export class TableScreen implements Screen {
     for (const button of this.root.querySelectorAll<HTMLElement>('[data-hand] [data-card]')) {
       button.classList.toggle('is-selected', Number(button.dataset.card) === cardId)
     }
+    // Wait for the card to finish lifting before the arrow points from it
+    setTimeout(() => this.holiHints(), 180)
   }
 
   private send(action: Action): void {
@@ -1103,6 +1207,10 @@ export class TableScreen implements Screen {
           break
         case 'rotate':
           notes.push('Every hand moved on')
+          break
+        case 'holiPass':
+          sounds.add('deal')
+          this.holiPass(event.moves, before)
           break
         case 'reshuffle':
           notes.push('Reshuffled the pile')

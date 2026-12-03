@@ -315,8 +315,7 @@
 
 .hand { --card-w: clamp(62px, min(26vw, 13.5vh), 128px); height: calc(var(--card-w) * 1.4 + 30px); padding-top: 30px; }
 @supports (height: 1dvh) { .hand { --card-w: clamp(62px, min(26vw, 13.5dvh), 128px); } }
-.hand { transition: filter var(--dur) var(--ease); }
-.hand.is-waiting { filter: saturate(0.45) brightness(0.88); }
+.hand.is-waiting .hand__card:not(.is-gift) .card { filter: saturate(0.45) brightness(0.88); }
 .table.is-my-turn .hand__card:not(.is-playable) .card { filter: saturate(0.4) brightness(0.72); }
 .hand__card .card { transition: filter var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
 .hand__card.is-selected { transform: translateY(-30px); z-index: 2; }
@@ -559,3 +558,51 @@
 .result-how { margin: -6px 0 6px; color: var(--muted); font-size: 14px; text-align: center; }
 .scores .duo { display: inline-flex; }
 .scores .duo .avatar + .avatar { margin-left: -10px; }
+
+/* Holi · who gets your card, who passes to you, and an arrow from the card you lifted */
+.holi-hints { position: fixed; inset: 0; z-index: 30; pointer-events: none; }
+.holi-tag {
+  position: fixed;
+  translate: -50% -100%;
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: var(--marigold);
+  color: #1b1530;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 10px rgba(8, 6, 20, 0.2);
+  animation: holi-tag-in 0.3s ease-out both;
+}
+.holi-tag::after { content: ''; position: absolute; left: 50%; bottom: -5px; translate: -50% 0; border: 5px solid transparent; border-bottom: 0; border-top-color: var(--marigold); }
+.holi-tag--from { background: var(--teal); color: #fff; }
+.holi-tag--from::after { border-top-color: var(--teal); }
+.holi-arrow { position: fixed; left: 0; top: 0; animation: holi-tag-in 0.35s ease-out both; }
+@keyframes holi-tag-in { from { opacity: 0; } }
+
+/* The card a Holi pass gave you · lifted, bright and tagged for two seconds */
+.hand__card.is-gift { transform: translateY(-30px); z-index: 3; }
+.hand__card.is-gift .card { box-shadow: 0 0 0 2px var(--card-rim), 0 0 0 4.5px var(--teal), 0 0 22px 6px color-mix(in srgb, var(--teal) 50%, transparent); }
+.gift-tag {
+  position: absolute;
+  left: 50%;
+  top: -28px;
+  translate: -50% 0;
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: var(--teal);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (min-width: 900px) and (min-height: 560px) {
+  .hand__card.is-gift { transform: translateY(-40px); }
+}
+.hand__card.is-picked { transform: translateY(-30px); z-index: 3; }
+.hand.is-waiting .hand__card.is-picked .card { filter: none; box-shadow: 0 0 0 2px var(--card-rim), 0 0 0 4.5px var(--marigold); }
+.gift-tag--to { background: var(--marigold); color: #1b1530; }
+@media (min-width: 900px) and (min-height: 560px) {
+  .hand__card.is-picked { transform: translateY(-40px); }
+}

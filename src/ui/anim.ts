@@ -59,10 +59,10 @@ export function ghost(
   from: DOMRect | undefined,
   to: DOMRect | undefined,
   delay = 0,
-  options: { endScale?: number; fade?: boolean } = {},
+  options: { endScale?: number; fade?: boolean; html?: string; duration?: number; arc?: number } = {},
 ): void {
   if (!from || !to || reducedMotion()) return
-  const card = el(`<div class="ghost">${backHTML()}</div>`)
+  const card = el(`<div class="ghost">${options.html ?? backHTML()}</div>`)
   card.style.left = `${from.left}px`
   card.style.top = `${from.top}px`
   card.style.width = `${from.width}px`
@@ -75,16 +75,22 @@ export function ghost(
   const dy = to.top + to.height / 2 - (from.top + from.height / 2)
   const tilt = (Math.random() - 0.5) * motion.flyTilt
   const fade = options.fade ?? true
+  const endScale = options.endScale ?? 0.35
+  // An optional lift in the middle of the trip, so cards passing between seats curve instead of sliding
+  const arc = options.arc
+    ? [{ transform: `translate(${dx / 2}px, ${dy / 2 - options.arc}px) scale(${(1 + endScale) / 2}) rotate(${dx >= 0 ? 8 : -8}deg)`, opacity: 1, visibility: 'visible', offset: 0.5 }]
+    : []
   const animation = card.animate(
     [
       { transform: 'translate(0, 0) scale(1) rotate(0deg)', opacity: 1, visibility: 'visible' },
+      ...arc,
       {
-        transform: `translate(${dx}px, ${dy}px) scale(${options.endScale ?? 0.35}) rotate(${fade ? tilt : 0}deg)`,
+        transform: `translate(${dx}px, ${dy}px) scale(${endScale}) rotate(${fade ? tilt : 0}deg)`,
         opacity: fade ? 0.15 : 1,
         visibility: 'visible',
       },
     ],
-    { duration: motion.flyDuration, delay, easing: motion.ease, fill: 'forwards' },
+    { duration: options.duration ?? motion.flyDuration, delay, easing: motion.ease, fill: 'forwards' },
   )
   animation.onfinish = () => card.remove()
 }
