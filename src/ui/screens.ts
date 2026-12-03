@@ -1,7 +1,9 @@
 import { JODI_SIZES, type Rules } from '../engine/rules'
 import { audio } from './audio'
 import { avatarHTML } from './avatar'
-import { shapeHTML } from './cards'
+import { cardHTML, shapeHTML } from './cards'
+import { openHowTo } from './howto'
+import type { Card } from '../engine/cards'
 import { openLookSheet } from './look'
 import { $, el, esc } from './dom'
 import { prefs, savePrefs, type Settings } from './storage'
@@ -23,6 +25,15 @@ export interface HomeActions {
   tune: () => void
 }
 
+// The fan of cards beside the name on wide screens
+const FAN: Omit<Card, 'id'>[] = [
+  { kind: 'number', colour: 'marigold', value: 7 },
+  { kind: 'skip', colour: 'rani', value: null },
+  { kind: 'holi', colour: null, value: null },
+  { kind: 'number', colour: 'teal', value: 3 },
+  { kind: 'reverse', colour: 'indigo', value: null },
+]
+
 export function homeScreen(actions: HomeActions): Screen {
   const root = el(`
     <main class="screen home">
@@ -36,6 +47,7 @@ export function homeScreen(actions: HomeActions): Screen {
         </div>
         <h1 class="home__name" data-act="name">rangla</h1>
         <p class="home__tag">A colourful card game for friends</p>
+        <div class="home__fan" aria-hidden="true">${FAN.map((c, i) => cardHTML({ id: -200 - i, ...c })).join('')}</div>
       </div>
 
       <div class="home__form">
@@ -49,6 +61,7 @@ export function homeScreen(actions: HomeActions): Screen {
         ${actions.resume ? '<button class="btn btn--primary" data-act="resume">Continue last game</button>' : ''}
         <button class="btn ${actions.resume ? '' : 'btn--primary'}" data-act="solo">${actions.resume ? 'New solo game' : 'Play solo'}</button>
         <button class="btn" data-act="friends">Play with friends</button>
+        <button class="btn btn--ghost home__howto" data-act="howto">How to play</button>
       </div>
     </main>
   `)
@@ -74,6 +87,7 @@ export function homeScreen(actions: HomeActions): Screen {
       actions.resume()
     }
     if (act === 'settings') actions.settings()
+    if (act === 'howto') openHowTo()
     if (act === 'look') {
       event.preventDefault()
       openLookSheet(prefs.avatar, (code) => {
@@ -281,6 +295,16 @@ export function settingsPanel(): HTMLElement {
           { value: 'colour', label: 'By colour' },
           { value: 'number', label: 'By number' },
         ], s.handSort)}
+        ${select('data-setting', 'cardSize', 'Card size', [
+          { value: 'normal', label: 'Normal' },
+          { value: 'large', label: 'Large' },
+          { value: 'xl', label: 'Extra large' },
+        ], s.cardSize)}
+        ${select('data-setting', 'textSize', 'Text size', [
+          { value: 'normal', label: 'Normal' },
+          { value: 'large', label: 'Large' },
+        ], s.textSize)}
+        ${toggle('data-setting', 'leftHanded', 'Left-handed', 'Swaps Draw and Last card, and the icons over your hand', s.leftHanded)}
       </section>
 
       <h2 class="group__title">Sound</h2>
@@ -302,6 +326,7 @@ export function settingsPanel(): HTMLElement {
         ${toggle('data-setting', 'showReactions', 'Reactions', 'Show the faces and phrases players send', s.showReactions)}
         ${toggle('data-setting', 'botReactions', 'Bots react', 'Bots send a reaction now and then', s.botReactions)}
         ${toggle('data-setting', 'tapTwice', 'Tap twice to play', 'On touch screens, the first tap lifts a card and the second plays it', s.tapTwice)}
+        ${toggle('data-setting', 'autoCall', 'Auto-call last card', 'Solo games only · calls for you when you play down to one card', s.autoCall)}
       </section>
     </div>`)
 
@@ -318,6 +343,8 @@ export function settingsPanel(): HTMLElement {
     audio.unlock()
     audio.apply()
     if (key === 'soundVolume') audio.play('tap')
+    // The table re-lays itself out when sizes or hands change
+    window.dispatchEvent(new Event('rangla-settings'))
   }
   panel.addEventListener('change', update)
   panel.addEventListener('input', (event) => {

@@ -24,6 +24,9 @@ const DIRECTION_RING = `<svg viewBox="0 0 200 100" preserveAspectRatio="none" fi
 </svg>`
 const ICON_REACT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><circle cx="9" cy="10" r=".6" fill="currentColor"/><circle cx="15" cy="10" r=".6" fill="currentColor"/></svg>'
 const ICON_SORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M4 12h7M4 17h4M17 5v14M14 16l3 3 3-3"/></svg>'
+// Gap between the cards of a run or a pair landing on the pile
+const COMBO_STEP = 120
+const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 const ICON_CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 const COLOUR_ORDER: Record<string, number> = { marigold: 0, rani: 1, teal: 2, indigo: 3 }
 const KIND_ORDER: Record<Card['kind'], number> = { number: 0, skip: 1, reverse: 2, draw2: 3, wild: 4, wild4: 5, holi: 6 }
@@ -96,12 +99,19 @@ export class TableScreen implements Screen {
   // The card a Holi pass just gave you · it stays lifted and glowing for a moment
   private gift: { cardId: number; from: string; lands: number; until: number } | null = null
   private giftTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly onSettings = () => {
+    if (this.view) this.render()
+  }
   private readonly onKey = (event: KeyboardEvent) => this.keyboard(event)
   private readonly onVisible = () => {
     if (!document.hidden) document.title = TITLE
   }
 
-  constructor(link: TableLink, me: string, onLeave: () => void) {
+  // Solo games allow a few personal shortcuts, like auto-calling your last card
+  private readonly solo: boolean
+
+  constructor(link: TableLink, me: string, onLeave: () => void, options: { solo?: boolean } = {}) {
+    this.solo = !!options.solo
     this.link = link
     this.me = me
     this.onLeave = onLeave
@@ -146,6 +156,7 @@ export class TableScreen implements Screen {
     this.root.addEventListener('pointercancel', (event) => this.pressEnd(event, true))
     keepAwake(true)
     window.addEventListener('resize', this.onResize)
+    window.addEventListener('rangla-settings', this.onSettings)
     this.placeActions()
     window.addEventListener('keydown', this.onKey)
     document.addEventListener('visibilitychange', this.onVisible)
@@ -160,6 +171,7 @@ export class TableScreen implements Screen {
     this.stopNotices?.()
     this.stopReactions?.()
     window.removeEventListener('resize', this.onResize)
+    window.removeEventListener('rangla-settings', this.onSettings)
     window.removeEventListener('keydown', this.onKey)
     document.querySelector('.holi-hints')?.remove()
     if (this.giftTimer) clearTimeout(this.giftTimer)
@@ -296,12 +308,12 @@ export class TableScreen implements Screen {
     $(this.root, '[data-status]').innerHTML = this.statusHTML(view, myTurn)
 
     const me = view.players[meIndex]
+    const calledBadge = me.calledLast && me.count === 1
     $(this.root, '[data-me-head]').innerHTML = `
-      <span class="me__avatar">${avatarHTML(me.avatar)}</span>
+      <span class="me__avatar ${calledBadge ? 'is-called' : ''}">${avatarHTML(me.avatar)}${calledBadge ? '<span class="me__last">LAST</span>' : ''}</span>
       <span class="me__name ${myTurn ? 'is-turn' : ''}">${esc(me.name)}</span>
       ${me.out ? '' : `<span class="seat__count me__count" aria-label="${me.count} ${me.count === 1 ? 'card' : 'cards'}">${me.count}</span>`}
       ${myTurn ? `<span class="turn-pill turn-pill--${view.currentColour}">Your turn</span>` : ''}
-      ${me.calledLast && me.count === 1 ? '<span class="seat__badge">Last card</span>' : ''}
       ${view.catchable === this.me ? '<span class="me__warn">Call it before someone catches you</span>' : ''}
       ${me.out ? '<span class="me__warn">You\'re out · Daya</span>' : ''}
       ${(myTurn || passing) && this.deadline ? `<span class="timer"><span style="animation-duration: ${Math.max(0, this.deadline - Date.now())}ms"></span></span>` : '<span class="me__spacer"></span>'}
@@ -452,6 +464,7 @@ export class TableScreen implements Screen {
   }
 
   private actionsHTML(view: PlayerView, myTurn: boolean): string {
+    $(this.root, '[data-actions]').classList.toggle('is-single', !this.callShown(view))
     const me = view.players.find((p) => p.id === this.me)!
     let main = `<button class="btn" data-act="draw" aria-keyshortcuts="D" ${myTurn ? '' : 'aria-disabled="true"'}>Draw</button>`
     if (myTurn && view.drawnCardId !== null) main = '<button class="btn" data-act="pass" aria-keyshortcuts="Space">Pass</button>'
@@ -463,7 +476,13 @@ export class TableScreen implements Screen {
       canCall && ((myTurn && me.count === 2 && view.playable.length > 0) || view.catchable === this.me)
         ? view.catchable === this.me ? 'is-urgent' : 'is-reminding'
         : ''
-    const call = `<button class="btn btn--primary ${remind}" data-act="last" aria-keyshortcuts="L" ${canCall ? '' : 'aria-disabled="true"'}>Last card</button>`
+    // Last card only takes up room once it can matter · until then Draw fills the row
+    const called = me.calledLast && me.count <= 2
+    const call = !this.callShown(view)
+      ? ''
+      : called
+        ? `<button class="btn btn--called" aria-disabled="true">${CHECK}Called</button>`
+        : `<button class="btn btn--primary ${remind}" data-act="last" aria-keyshortcuts="L" ${canCall ? '' : 'aria-disabled="true"'}>Last card</button>`
     const challenge = view.canChallenge ? '<button class="btn btn--accent" data-act="challenge" aria-keyshortcuts="C">Challenge</button>' : ''
 
     // Two or more cards lifted · the main button plays them all, or says what the run still needs
@@ -474,6 +493,11 @@ export class TableScreen implements Screen {
       main = `<button class="btn btn--accent" data-act="combo" aria-keyshortcuts="Enter" ${ready ? '' : 'aria-disabled="true"'}>${label}</button>`
     }
     return `${main}${challenge}${call}`
+  }
+
+  private callShown(view: PlayerView): boolean {
+    const me = view.players.find((p) => p.id === this.me)!
+    return view.rules.lastCardPenalty && !view.winner && !me.out && (me.count <= 2 || view.catchable === this.me)
   }
 
   // On a phone the buttons sit under your hand, where thumbs are · on PC they move up under the piles
@@ -487,20 +511,45 @@ export class TableScreen implements Screen {
   }
 
   // Cards overlap more as the hand grows, so they always fit the width
+  // Fits the hand to the screen · one row while every card shows a comfortable strip, then two rows,
+  // and if even two rows get too tight the cards step down a size until the hand shrinks again
   private layoutHand(): void {
     const hand = this.root.querySelector<HTMLElement>('[data-hand]')
     if (!hand) return
-    const count = hand.children.length
-    const width = hand.clientWidth
-    if (width === 0) {
+    const cards = [...hand.querySelectorAll<HTMLElement>('.hand__card')]
+    hand.querySelector('.hand__break')?.remove()
+    const count = cards.length
+    const style = getComputedStyle(hand)
+    // The content width, less a pixel so rounding never pushes a card onto a new line
+    const width = hand.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 1
+    if (hand.clientWidth === 0) {
       requestAnimationFrame(() => this.layoutHand())
       return
     }
-    const first = hand.querySelector<HTMLElement>('.card')
-    const cardWidth = first?.offsetWidth || 80
     const wide = window.matchMedia('(min-width: 900px) and (min-height: 560px)').matches
-    const step = count > 1 ? Math.max(12, Math.min(cardWidth * (wide ? 0.82 : 0.7), (width - cardWidth) / (count - 1))) : cardWidth
-    hand.style.setProperty('--overlap', `${Math.min(0, step - cardWidth)}px`)
+    const comfortable = wide ? 34 : 28
+    const sizes = ['normal', 'large', 'xl'] as const
+    const chosen = sizes.indexOf(prefs.settings.cardSize)
+    const stepFor = (cardWidth: number, n: number) => (n > 1 ? Math.floor(Math.min(cardWidth * (wide ? 0.82 : 0.7), (width - 2 - cardWidth) / (n - 1)) * 10) / 10 : cardWidth)
+
+    let rows = 1
+    let step = 0
+    let cardWidth = 80
+    for (let size = chosen; size >= 0; size--) {
+      hand.dataset.fit = sizes[size]
+      cardWidth = cards[0]?.offsetWidth || 80
+      step = stepFor(cardWidth, count)
+      rows = 1
+      if (step >= comfortable) break
+      step = stepFor(cardWidth, Math.ceil(count / 2))
+      rows = 2
+      if (step >= comfortable) break
+    }
+
+    // The back row is the first half of the sorted hand · the front row overlaps its lower part
+    hand.classList.toggle('is-two', rows === 2)
+    if (rows === 2) cards[Math.ceil(count / 2)]?.before(Object.assign(document.createElement('span'), { className: 'hand__break' }))
+    hand.style.setProperty('--overlap', `${Math.min(0, Math.max(12, step) - cardWidth)}px`)
   }
 
   // ─── Input ────────────────────────────────────────────────────
@@ -747,7 +796,15 @@ export class TableScreen implements Screen {
     this.extra = cardId === null ? [] : extra
     for (const button of this.root.querySelectorAll<HTMLElement>('[data-hand] .hand__card')) {
       const id = Number(button.dataset.card)
-      button.classList.toggle('is-selected', id === cardId || this.extra.includes(id))
+      const on = id === cardId || this.extra.includes(id)
+      // A small tip and settle as the card lifts, like the drag tilt
+      if (on && !button.classList.contains('is-selected') && !reducedMotion()) {
+        button.querySelector('.card')?.animate(
+          [{ transform: 'perspective(700px) rotateX(0deg) scale(1)' }, { transform: 'perspective(700px) rotateX(16deg) rotateY(-5deg) scale(1.06)', offset: 0.45 }, { transform: 'perspective(700px) rotateX(7deg) scale(1.03)' }],
+          { duration: 360, easing: motion.ease },
+        )
+      }
+      button.classList.toggle('is-selected', on)
     }
     const view = this.view
     if (view) $(this.root, '[data-actions]').innerHTML = this.actionsHTML(view, view.turn === this.me && !view.winner && !view.holi)
@@ -757,7 +814,14 @@ export class TableScreen implements Screen {
 
   private send(action: Action): void {
     const result = this.link.dispatch(this.me, action)
-    if (!result.ok) this.toast(result.reason)
+    if (!result.ok) return this.toast(result.reason)
+    // Auto-call · solo games only, once a play leaves you holding one card
+    if (this.solo && prefs.settings.autoCall && (action.type === 'play' || action.type === 'playMany')) {
+      setTimeout(() => {
+        const me = this.view?.players.find((p) => p.id === this.me)
+        if (me && me.count === 1 && !me.calledLast && !this.view?.winner) this.link.dispatch(this.me, { type: 'callLast' })
+      }, 0)
+    }
   }
 
   private pickColour(): Promise<Colour | null> {
@@ -1212,16 +1276,34 @@ export class TableScreen implements Screen {
     const notes: string[] = []
     const sounds = new Set<Parameters<typeof audio.play>[0]>()
     const lastPlay = [...events].reverse().find((e) => e.type === 'play')
+    const comboPlays = events.some((e) => e.type === 'combo') ? events.filter((e) => e.type === 'play') : []
     let drawDelay = 0
 
     for (const event of events) {
       switch (event.type) {
         case 'play': {
           sounds.add('play')
+          const from = event.playerId === this.me ? before.cards.get(event.card.id) : before.seats.get(event.playerId)
+          // A run or a pair · the earlier cards fly in one after another, and the last one lands on top
+          const order = comboPlays.indexOf(event)
+          if (comboPlays.length > 1 && order < comboPlays.length - 1) {
+            const pile = this.root.querySelector('.pile--discard')?.getBoundingClientRect()
+            if (pile && from) ghost(from, pile, order * COMBO_STEP, { html: cardHTML(event.card), endScale: pile.width / from.width, fade: false })
+            break
+          }
           if (event !== lastPlay) break
           const top = this.root.querySelector<HTMLElement>('.pile--discard .is-top')
           if (!top) break
-          land(top, event.playerId === this.me ? before.cards.get(event.card.id) : before.seats.get(event.playerId))
+          if (comboPlays.length > 1 && !reducedMotion()) {
+            const wait = (comboPlays.length - 1) * COMBO_STEP
+            top.style.opacity = '0'
+            setTimeout(() => {
+              top.style.opacity = ''
+              land(top, from)
+            }, wait)
+            break
+          }
+          land(top, from)
           if (event.jumpIn) notes.push(`${this.name(event.playerId)} jumped in`)
           break
         }

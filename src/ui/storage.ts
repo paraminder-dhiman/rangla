@@ -4,6 +4,8 @@ import { randomAvatar, sanitizeAvatar } from './avatar'
 export type Theme = 'system' | 'light' | 'dark'
 export type BotSpeed = 'relaxed' | 'normal' | 'fast'
 export type HandSort = 'colour' | 'number'
+export type CardSize = 'normal' | 'large' | 'xl'
+export type TextSize = 'normal' | 'large'
 
 export interface Settings {
   theme: Theme
@@ -18,6 +20,10 @@ export interface Settings {
   tapTwice: boolean
   showReactions: boolean
   botReactions: boolean
+  cardSize: CardSize
+  textSize: TextSize
+  leftHanded: boolean
+  autoCall: boolean
 }
 
 export interface Prefs {
@@ -41,6 +47,10 @@ export const DEFAULT_SETTINGS: Settings = {
   tapTwice: true,
   showReactions: true,
   botReactions: true,
+  cardSize: 'normal',
+  textSize: 'normal',
+  leftHanded: false,
+  autoCall: false,
 }
 
 const KEY = 'rangla.prefs.v1'
@@ -87,6 +97,10 @@ function sanitizeSettings(input: unknown): Settings {
     tapTwice: bool('tapTwice'),
     showReactions: bool('showReactions'),
     botReactions: bool('botReactions'),
+    cardSize: oneOf(raw.cardSize, ['normal', 'large', 'xl'] as const, DEFAULT_SETTINGS.cardSize),
+    textSize: oneOf(raw.textSize, ['normal', 'large'] as const, DEFAULT_SETTINGS.textSize),
+    leftHanded: bool('leftHanded'),
+    autoCall: bool('autoCall'),
   }
 }
 

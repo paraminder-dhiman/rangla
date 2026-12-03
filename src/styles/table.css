@@ -609,3 +609,65 @@
 
 /* Your own card count, beside your name */
 .me__count { flex: none; min-width: 22px; margin-left: -2px; padding: 1px 6px; border-radius: 10px; background: var(--ink); color: var(--on-ink); font-size: 12px; font-weight: 600; text-align: center; }
+
+/* ─── 0.7 · Feel ─────────────────────────────────────────────── */
+
+/* Called · the button turns teal, and your avatar wears a small badge */
+.actions .btn.btn--called { display: inline-flex; justify-content: center; align-items: center; gap: 8px; border-color: var(--teal); background: var(--teal); color: #fff; box-shadow: none; opacity: 1; }
+.btn--called svg { width: 18px; height: 18px; }
+.me__avatar { position: relative; }
+.me__avatar.is-called { border-radius: 50%; box-shadow: 0 0 0 2.5px var(--teal); }
+.me__last { position: absolute; left: 50%; bottom: -9px; translate: -50% 0; padding: 0 5px; border-radius: 6px; background: var(--teal); color: #fff; font-size: 9px; font-weight: 700; line-height: 14px; letter-spacing: 0.04em; white-space: nowrap; }
+
+/* Left-handed · Last card on the left, and the icons over your hand move left too */
+:root[data-handed='left'] .actions { flex-direction: row-reverse; }
+:root[data-handed='left'] .me__head { flex-direction: row-reverse; }
+:root[data-handed='left'] .me__head .me__count { margin: 0 -2px 0 0; }
+
+/* Larger text · names, counts, status and buttons, without touching the cards */
+:root[data-text='large'] .me__head { font-size: 15.5px; }
+:root[data-text='large'] .me__avatar { width: 30px; height: 30px; }
+:root[data-text='large'] .me__count { font-size: 14px; }
+:root[data-text='large'] .seat__info { font-size: 14.5px; }
+:root[data-text='large'] .seat__count { font-size: 13px; }
+:root[data-text='large'] .status { font-size: 16.5px; }
+:root[data-text='large'] .actions .btn { font-size: 19px; }
+:root[data-text='large'] .turn-pill { font-size: 16px; }
+:root[data-text='large'] .log { font-size: 15px; }
+
+/* Card sizes · the hand picks one in layoutHand, so big hands can step down to fit */
+.hand[data-fit='large'] { --card-w: clamp(62px, min(30vw, 15.5vh), 150px); }
+.hand[data-fit='xl'] { --card-w: clamp(62px, min(34vw, 17.5vh), 170px); }
+@supports (height: 1dvh) {
+  .hand[data-fit='large'] { --card-w: clamp(62px, min(30vw, 15.5dvh), 150px); }
+  .hand[data-fit='xl'] { --card-w: clamp(62px, min(34vw, 17.5dvh), 170px); }
+}
+@media (min-width: 900px) and (min-height: 560px) {
+  .hand[data-fit='large'] { --card-w: clamp(96px, min(9.9vw, 19.5vh), 204px); }
+  .hand[data-fit='xl'] { --card-w: clamp(104px, min(11.2vw, 22vh), 230px); }
+}
+
+/* Two rows · the back row peeks over the front one, showing each card's corner */
+.hand.is-two { flex-wrap: wrap; align-content: flex-end; height: calc(var(--card-w) * 1.4 * 1.42 + 30px); }
+.hand__break { flex-basis: 100%; height: 0; }
+.hand__break + .hand__card { margin-left: 0; }
+.hand.is-two .hand__break ~ .hand__card { margin-top: calc(var(--card-w) * -1.4 * 0.58); }
+
+/* Tap lift · a lifted card tips towards you like it's held, and a sheen crosses it once */
+.hand__card .card { transition: filter var(--dur) var(--ease), box-shadow var(--dur) var(--ease), transform 260ms var(--ease); }
+.hand__card.is-selected .card { transform: perspective(700px) rotateX(7deg) scale(1.03); box-shadow: 0 0 0 2px var(--card-rim), 0 0 0 4.5px var(--ink), 0 16px 26px rgba(8, 6, 20, 0.34); }
+.hand__card.is-selected .card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0.1) 50%, rgba(255, 255, 255, 0) 62%) no-repeat;
+  background-size: 260% 100%;
+  animation: lift-sheen 700ms var(--ease) both;
+}
+@keyframes lift-sheen { from { background-position: 120% 0; } to { background-position: -20% 0; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .hand__card.is-selected .card { transform: none; }
+  .hand__card.is-selected .card::after { display: none; }
+}

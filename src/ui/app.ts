@@ -90,14 +90,14 @@ export function startApp(root: HTMLElement): void {
     host?.destroy()
     clearSavedGame()
     host = new GameHost(seats, { ...prefs.rules }, hostOptions())
-    show(new TableScreen(host, 'me', home))
+    show(new TableScreen(host, 'me', home, { solo: true }))
   }
 
   const resume = (snapshot: HostSnapshot) => {
     host?.destroy()
     try {
       host = GameHost.restore(snapshot, hostOptions())
-      show(new TableScreen(host, 'me', home))
+      show(new TableScreen(host, 'me', home, { solo: true }))
     } catch {
       clearSavedGame()
       home()

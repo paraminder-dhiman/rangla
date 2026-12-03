@@ -387,3 +387,53 @@
 .player__name--me { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted 1.5px; text-underline-offset: 4px; }
 .look__name { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 2px; }
 .look__name .look__title { margin: 0; }
+
+/* Home · How to play sits under the buttons, quieter than them */
+.home__howto { color: var(--muted); }
+.home__fan { display: none; }
+
+/* PC home · two columns, the name and a fan of cards on the left, everything you tap on the right */
+@media (min-width: 900px) and (min-height: 560px) {
+  .home {
+    display: grid;
+    grid-template-columns: 1.1fr 0.9fr;
+    grid-template-rows: auto 1fr;
+    column-gap: 6vw;
+    width: 100%;
+    max-width: 1180px;
+    min-height: 100dvh;
+    margin: 0 auto;
+    padding: 32px 56px 48px;
+    box-sizing: border-box;
+    align-items: center;
+  }
+  .home__top { grid-column: 1 / -1; }
+  .home__brand { margin: 0; align-items: flex-start; }
+  .home__name { font-size: clamp(72px, 6.4vw, 104px); }
+  .home__tag { font-size: 20px; }
+  .home__mark { grid-template-columns: repeat(4, 26px); gap: 10px; }
+  .home__mark .glyph { width: 26px; height: 26px; }
+  .home__form { justify-self: end; width: 100%; max-width: 440px; padding: 32px; border-radius: 24px; background: var(--surface); gap: 14px; }
+  .home__form .btn { min-height: 56px; font-size: 17px; }
+  .home__fan { position: relative; display: block; width: 520px; height: 230px; margin-top: 36px; --card-w: 128px; }
+  .home__fan .card { position: absolute; bottom: 0; transform-origin: 50% 120%; box-shadow: 0 12px 26px rgba(8, 6, 20, 0.28), 0 0 0 2px var(--card-rim); }
+  .home__fan .card:nth-child(1) { left: 40px; transform: rotate(-18deg) translateY(20px); }
+  .home__fan .card:nth-child(2) { left: 118px; transform: rotate(-9deg) translateY(10px); }
+  .home__fan .card:nth-child(3) { left: 196px; transform: rotate(0deg); }
+  .home__fan .card:nth-child(4) { left: 274px; transform: rotate(9deg) translateY(10px); }
+  .home__fan .card:nth-child(5) { left: 352px; transform: rotate(18deg) translateY(20px); }
+}
+
+/* How to play · two tabs, each rule a card picture and a few lines */
+.howto { max-width: 560px; }
+.howto__tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface); }
+.howto__tab { min-height: 44px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+.howto__tab.is-on { background: var(--ink); color: var(--on-ink); }
+.howto__list { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; max-height: 58vh; }
+.howto__item { display: flex; align-items: center; gap: 14px; padding: 10px 6px; border-radius: 14px; }
+.howto__item.is-focus { background: var(--surface); }
+.howto__cards { display: flex; flex: none; width: 92px; justify-content: center; --card-w: 44px; }
+.howto__cards .card { box-shadow: 0 0 0 1.5px var(--card-rim), 0 3px 8px rgba(8, 6, 20, 0.2); }
+.howto__cards .card + .card { margin-left: -24px; }
+.howto__text { display: flex; flex-direction: column; gap: 2px; font-size: 14.5px; line-height: 1.4; color: var(--muted); }
+.howto__text strong { color: var(--ink); font-size: 16px; font-weight: 600; }
