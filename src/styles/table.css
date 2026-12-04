@@ -732,3 +732,7 @@
 .coach__row .btn { margin-left: auto; min-height: 40px; padding: 0 18px; }
 .coach__skip { padding: 6px 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
 .daily-result { margin: 0 0 4px; color: var(--ink); font-weight: 600; text-align: center; }
+
+/* Daya · knocked out */
+.out-sheet { text-align: center; }
+.out-sheet__count { display: grid; place-items: center; width: 64px; height: 64px; margin: 0 auto 4px; border-radius: 50%; background: var(--rani); color: #fff; font-size: 26px; font-weight: 700; }

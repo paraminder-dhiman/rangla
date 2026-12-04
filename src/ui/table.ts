@@ -105,6 +105,8 @@ export class TableScreen implements Screen {
     this.layoutHand()
     this.holiHints()
   }
+  // The hand you held as Daya knocked you out · shown until the drawing has played out
+  private outHold: { hand: Card[]; until: number } | null = null
   // The card a Holi pass just gave you · it stays lifted and glowing for a moment
   private gift: { cardId: number; from: string; lands: number; until: number } | null = null
   private giftTimer: ReturnType<typeof setTimeout> | null = null
@@ -203,6 +205,17 @@ export class TableScreen implements Screen {
 
   private update(update: HostUpdate): void {
     const before = this.snapshot()
+    // Knocked out by Daya · keep showing the hand as it grows to the limit, then let it go
+    const outEvent = update.view.events.find((e) => e.type === 'out' && e.playerId === this.me)
+    if (outEvent && this.view && !reducedMotion()) {
+      const drawn = update.view.events.flatMap((e) => (e.type === 'draw' && e.playerId === this.me ? e.cards : []))
+      const held = [...this.view.hand, ...drawn.filter((c) => !this.view!.hand.some((h) => h.id === c.id))]
+      this.outHold = { hand: held, until: Date.now() + drawn.length * 70 + motion.flyDuration + 500 }
+      setTimeout(() => {
+        this.outHold = null
+        if (this.view) this.render()
+      }, this.outHold.until - Date.now())
+    }
     this.view = update.view
     this.match = update.match
     this.deadline = update.deadline
@@ -441,18 +454,19 @@ export class TableScreen implements Screen {
     $(this.root, '[data-me-head]').innerHTML = `
       <span class="me__avatar ${calledBadge ? 'is-called' : ''}">${next === this.me ? '<span class="next-tag" aria-hidden="true">NEXT</span>' : ''}${avatarHTML(me.avatar)}${calledBadge ? '<span class="me__last">LAST</span>' : ''}</span>
       <span class="me__name ${myTurn ? 'is-turn' : ''}">${esc(me.name)}</span>
-      ${me.out ? '' : `<span class="seat__count me__count" aria-label="${me.count} ${me.count === 1 ? 'card' : 'cards'}">${me.count}</span>`}
+      ${me.out && !this.outHold ? '' : `<span class="seat__count me__count" aria-label="${this.outHold?.hand.length ?? me.count} cards">${this.outHold?.hand.length ?? me.count}</span>`}
       ${myTurn && !jodiPill ? `<span class="turn-pill turn-pill--${view.currentColour}">Your turn</span>` : ''}
       ${jodiPill}
       ${view.catchable === this.me ? '<span class="me__warn">Call it before someone catches you</span>' : ''}
       ${me.away ? '<button class="me__away" data-act="back">A bot is playing for you · tap to take back</button>' : ''}
-      ${me.out ? '<span class="me__warn">You\'re out · Daya</span>' : ''}
+      ${me.out && !this.outHold ? '<span class="me__warn">You\'re out · Daya</span>' : ''}
       ${(myTurn || passing) && this.deadline ? `<span class="timer"><span style="animation-duration: ${Math.max(0, this.deadline - Date.now())}ms"></span></span>` : '<span class="me__spacer"></span>'}
       ${this.link.react ? `<button class="icon-btn icon-btn--small" data-act="react" aria-label="Send a reaction" aria-keyshortcuts="R" title="Reactions (R)">${ICON_REACT}</button>` : ''}
       <button class="icon-btn icon-btn--small" data-act="sort" aria-label="Sort by ${prefs.settings.handSort === 'colour' ? 'number' : 'colour'}" title="Sort by ${prefs.settings.handSort === 'colour' ? 'number' : 'colour'}">${ICON_SORT}</button>
     `
 
-    const hand = [...view.hand].sort(prefs.settings.handSort === 'number' ? sortByNumber : sortByColour)
+    const held = this.outHold && Date.now() < this.outHold.until ? this.outHold.hand : null
+    const hand = [...(held ?? view.hand)].sort(prefs.settings.handSort === 'number' ? sortByNumber : sortByColour)
     const handEl = $(this.root, '[data-hand]')
     handEl.classList.toggle('is-waiting', !myTurn && !passing)
     handEl.classList.toggle('is-passing', passing)
@@ -527,6 +541,29 @@ export class TableScreen implements Screen {
       )
     }
     document.body.append(layer)
+  }
+
+  // Daya · you reached the limit · a clear note on why, and that the round carries on
+  private showOut(count: number): void {
+    const view = this.view
+    if (!view || view.winner) return
+    const me = view.players.find((p) => p.id === this.me)
+    const partnerIn = view.jodi && view.players.some((p) => p.id !== this.me && p.team === me?.team && !p.out)
+    const sheet = el(`
+      <div class="overlay" role="dialog" aria-modal="true" aria-label="You're out">
+        <div class="sheet out-sheet">
+          <span class="out-sheet__count">${count}</span>
+          <h2 class="sheet__title">You’re out · Daya</h2>
+          <p class="overlay__text">You reached ${count} cards, the Daya limit at this table. Your cards went back into the deck.</p>
+          <p class="overlay__text">${partnerIn ? 'Your partner is still in · they can still win it for your jodi.' : 'The round carries on with the others · watch who wins.'}</p>
+          <button class="btn btn--primary" data-done>Keep watching</button>
+        </div>
+      </div>`)
+    sheet.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement
+      if (target === sheet || target.closest('[data-done]')) sheet.remove()
+    })
+    this.root.append(sheet)
   }
 
   // A Jodi pass · your card flies face up to your partner, or theirs lands in your hand with a tag
@@ -1502,9 +1539,12 @@ export class TableScreen implements Screen {
         case 'draw': {
           sounds.add('draw')
           if (event.playerId === this.me) {
+            const handBox = this.root.querySelector('[data-hand]')?.getBoundingClientRect()
             for (const card of event.cards) {
               const button = this.root.querySelector<HTMLElement>(`[data-hand] [data-card="${card.id}"]`)
               if (button) flyFrom(button, before.draw, drawDelay)
+              // Knocked out without the held hand (motion off) · fly to where the hand was
+              else if (handBox && before.draw && !this.outHold) ghost(before.draw, new DOMRect(handBox.left + handBox.width / 2 - before.draw.width / 2, handBox.top, before.draw.width, before.draw.height), drawDelay, { endScale: 1, fade: false })
               drawDelay += 70
             }
           } else {
@@ -1517,6 +1557,19 @@ export class TableScreen implements Screen {
           if (event.reason === 'penalty' && event.count >= 2) {
             notes.push(`${this.name(event.playerId)} ${event.playerId === this.me ? 'draw' : 'draws'} ${event.count}`)
           }
+          break
+        }
+        case 'out': {
+          // Daya · the cards go back into the deck once the drawing has played out
+          const wait = event.playerId === this.me && this.outHold ? Math.max(0, this.outHold.until - Date.now()) : reducedMotion() ? 0 : drawDelay + motion.flyDuration
+          const draw = this.root.querySelector('.pile--draw')?.getBoundingClientRect()
+          const from = event.playerId === this.me ? this.root.querySelector('[data-hand]')?.getBoundingClientRect() : this.seatEl(event.playerId)?.querySelector('.seat__avatar')?.getBoundingClientRect()
+          if (from && draw && !reducedMotion()) {
+            const start = event.playerId === this.me ? new DOMRect(from.left + from.width / 2 - draw.width / 2, from.top, draw.width, draw.height) : from
+            for (let i = 0; i < 8; i++) ghost(start, draw, wait + 120 + i * 45, { endScale: draw.width / start.width, fade: false })
+          }
+          if (event.playerId === this.me) setTimeout(() => this.showOut(event.count), wait + 700)
+          else setTimeout(() => this.seatEl(event.playerId)?.animate([{ scale: 1 }, { scale: 1.08 }, { scale: 1 }], { duration: 420, easing: motion.ease }), wait)
           break
         }
         case 'skip':

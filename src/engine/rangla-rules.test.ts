@@ -140,3 +140,18 @@ describe('rules', () => {
     expect(sanitizeRules({ daya: 12 }).daya).toBe(0)
   })
 })
+
+describe('Daya with draw until playable', () => {
+  it('stops drawing at the limit, then knocks the player out', () => {
+    const big = Array.from({ length: 26 }, () => card('number', 'rani', 1))
+    const state = setup([big, [card('number', 'teal', 2), card('number', 'teal', 3)], [card('number', 'rani', 4), card('number', 'rani', 6)]], card('number', 'indigo', 5), { daya: 30, drawUntilPlayable: true })
+    // Nothing in the pile can be played on the indigo 5 · the old code drew far past 30
+    state.drawPile = Array.from({ length: 40 }, () => card('number', 'teal', 8))
+    applyAction(state, 'p1', { type: 'draw' })
+    const draws = state.log.filter((e) => e.type === 'draw' && e.playerId === 'p1')
+    expect(draws.reduce((n, e) => n + (e.type === 'draw' ? e.count : 0), 0)).toBe(4)
+    const out = state.log.find((e) => e.type === 'out')
+    expect(out?.type === 'out' && out.count).toBe(30)
+    expect(state.players[0].out).toBe(true)
+  })
+})

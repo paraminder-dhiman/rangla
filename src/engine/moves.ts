@@ -95,6 +95,9 @@ function canJumpIn(state: GameState, card: Card): boolean {
 }
 
 export function drawCards(state: GameState, playerIndex: number, count: number, reason: DrawReason): Card[] {
+  // Daya · nobody draws past the limit · reaching it is what knocks you out
+  const limit = state.rules.daya || 0
+  if (limit) count = Math.max(0, Math.min(count, limit - state.players[playerIndex].hand.length))
   const drawn: Card[] = []
   for (let i = 0; i < count; i++) {
     if (state.drawPile.length === 0) refillDrawPile(state)
@@ -584,6 +587,8 @@ function draw(state: GameState, playerId: string): MoveResult {
       const drawn = drawCards(state, state.turn, 1, 'turn')
       last = drawn[0]
       if (!last || canPlay(last, state)) break
+      // Reached the Daya limit · stop here, the knockout follows
+      if (state.rules.daya && state.players[state.turn].hand.length >= state.rules.daya) break
     }
   } else {
     last = drawCards(state, state.turn, 1, 'turn')[0]
