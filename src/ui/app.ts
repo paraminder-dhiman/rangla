@@ -1,3 +1,7 @@
+import { askTutorial } from './screens'
+import { DEFAULT_RULES } from '../engine/rules'
+import { seedFrom } from '../engine/random'
+import { dailyStreak, dailyToday, recordDaily, todayKey } from './progress'
 import { clearRejoin, loadRejoin, saveRejoin } from './progress'
 import { buildDeck } from '../engine/cards'
 import type { Seat } from '../engine/state'
@@ -78,11 +82,52 @@ export function startApp(root: HTMLElement): void {
         rejoin: rejoinable ? { record: rejoinable, go: () => void joinRoom(rejoinable.code, rejoinable.clientId) } : null,
         settings: () => show(settingsScreen({ back: home })),
         tune,
+        daily: { today: dailyToday(), streak: dailyStreak(), play: playDaily },
       }),
     )
   }
 
-  const setup = () => show(soloSetupScreen({ back: home, start: play }))
+  // The first solo game offers the guided game once
+  const setup = () => {
+    if (prefs.settings.tutorialDone) return show(soloSetupScreen({ back: home, start: play }))
+    askTutorial(
+      () => tutorial(),
+      () => {
+        prefs.settings.tutorialDone = true
+        savePrefs()
+        show(soloSetupScreen({ back: home, start: play }))
+      },
+    )
+  }
+
+  // One bot, five cards, classic rules, and tips as things happen · nothing is saved or counted
+  const tutorial = () => {
+    host?.destroy()
+    const seats: Seat[] = [
+      { id: 'me', name: prefs.name, avatar: prefs.avatar },
+      { id: 'bot1', name: 'Meera', avatar: pickAvatars(1, [prefs.avatar])[0], isBot: true },
+    ]
+    host = new GameHost(seats, { ...DEFAULT_RULES, handSize: 5, botLevel: 'easy' }, { ...hostOptions(), onSave: undefined, label: 'Guided game' })
+    show(new TableScreen(host, 'me', home, { solo: true, tutorial: true }))
+  }
+  window.addEventListener('rangla-tutorial', () => tutorial())
+
+  // The daily deal · the same shuffle for everyone today, against the same three bots
+  const playDaily = () => {
+    const date = todayKey()
+    if (dailyToday()) return
+    host?.destroy()
+    const names = ['Dadi', 'Chintu', 'Pinky']
+    const looks = ['diamond-marigold-wink-none', 'square-teal-grin-cap', 'triangle-rani-happy-flower']
+    const seats: Seat[] = [
+      { id: 'me', name: prefs.name, avatar: prefs.avatar },
+      ...names.map((name, i) => ({ id: `bot${i + 1}`, name, avatar: looks[i], isBot: true })),
+    ]
+    // Starting counts as today's try · leaving early is a loss
+    recordDaily({ date, won: false, turns: 0 })
+    host = new GameHost(seats, { ...DEFAULT_RULES, botLevel: 'medium' }, { ...hostOptions(), onSave: undefined, label: 'Daily deal', seed: seedFrom(`rangla-daily-${date}`) })
+    show(new TableScreen(host, 'me', home, { solo: true, daily: date }))
+  }
 
   const play = () => {
     const avatars = pickAvatars(prefs.botCount, [prefs.avatar])

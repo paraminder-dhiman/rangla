@@ -115,3 +115,50 @@ export function installDismissed(): boolean {
 export function dismissInstall(): void {
   write(INSTALL_KEY, { dismissed: true })
 }
+
+// ─── Daily deal ────────────────────────────────────────────────
+
+export interface DailyResult {
+  date: string
+  won: boolean
+  turns: number
+}
+
+interface DailyStore {
+  last: DailyResult | null
+  streak: number
+}
+
+const DAILY_KEY = 'rangla.daily'
+
+// Today's date on this device, as 2026-12-04
+export function todayKey(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+export function dailyStore(): DailyStore {
+  return read<DailyStore>(DAILY_KEY, { last: null, streak: 0 })
+}
+
+// Today's result, if today's deal has been played
+export function dailyToday(): DailyResult | null {
+  const { last } = dailyStore()
+  return last && last.date === todayKey() ? last : null
+}
+
+// One counted try a day · starting it counts, so leaving early is a loss
+export function recordDaily(result: DailyResult): void {
+  const store = dailyStore()
+  const yesterday = todayKey(new Date(Date.now() - 24 * 60 * 60 * 1000))
+  const continuing = store.last && (store.last.date === yesterday || store.last.date === result.date)
+  const streak = store.last?.date === result.date ? store.streak : continuing ? store.streak + 1 : 1
+  write(DAILY_KEY, { last: result, streak })
+}
+
+export function dailyStreak(): number {
+  const { last, streak } = dailyStore()
+  if (!last) return 0
+  const yesterday = todayKey(new Date(Date.now() - 24 * 60 * 60 * 1000))
+  return last.date === todayKey() || last.date === yesterday ? streak : 0
+}

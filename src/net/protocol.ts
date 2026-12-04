@@ -87,6 +87,8 @@ export function readClientMessage(data: unknown): ClientMessage | null {
         }
       case 'holiPass':
         return typeof a.cardId === 'number' ? { t: 'act', action: { type: 'holiPass', cardId: a.cardId } } : null
+      case 'jodiPass':
+        return typeof a.cardId === 'number' ? { t: 'act', action: { type: 'jodiPass', cardId: a.cardId } } : null
       case 'playMany': {
         const ids = a.cardIds
         if (!Array.isArray(ids) || ids.length < 2 || ids.length > 15 || !ids.every((id) => typeof id === 'number')) return null

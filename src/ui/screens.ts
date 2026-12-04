@@ -8,8 +8,10 @@ import { openLookSheet } from './look'
 import { $, el, esc } from './dom'
 import { prefs, savePrefs, type Settings } from './storage'
 import { applyTheme } from './theme'
-import { clearRejoin, dismissInstall, installDismissed, loadStats, type RejoinRecord } from './progress'
+import { clearRejoin, dismissInstall, installDismissed, loadStats, type DailyResult, type RejoinRecord } from './progress'
+import { shareDaily } from './daily'
 import { installKind, promptInstall } from './native'
+import { allPresets, deletePreset, matches, presetRules, savePreset } from './presets'
 
 export interface Screen {
   root: HTMLElement
@@ -27,6 +29,8 @@ export interface HomeActions {
   tune: () => void
   // A room game that may still be going · joins it again with the same seat
   rejoin?: { record: RejoinRecord; go: () => void } | null
+  // Today's daily deal · played already or not, and the streak so far
+  daily?: { today: DailyResult | null; streak: number; play: () => void }
 }
 
 const CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
@@ -40,6 +44,47 @@ function rejoinHTML(record: RejoinRecord): string {
       <button class="btn rejoin__go" data-act="rejoin">Rejoin</button>
       <button class="rejoin__x" data-act="rejoin-no" aria-label="Forget this room">${CROSS}</button>
     </div>`
+}
+
+// The daily deal card · play today's deal, or see how it went
+function dailyCardHTML(today: DailyResult | null, streak: number): string {
+  const now = new Date()
+  const month = now.toLocaleDateString('en-GB', { month: 'short' }).toUpperCase()
+  const status = today
+    ? today.won
+      ? `Won in ${today.turns} ${today.turns === 1 ? 'turn' : 'turns'} · ${streak}-day streak`
+      : `Not today · back tomorrow · ${streak}-day streak`
+    : `Same shuffle for everyone today${streak ? ` · ${streak}-day streak` : ''}`
+  return `
+    <div class="daily">
+      <span class="daily__date" aria-hidden="true"><small>${month}</small><b>${now.getDate()}</b></span>
+      <span class="daily__text">Daily deal<span>${status}</span></span>
+      ${today ? '<button class="btn btn--small" data-act="daily-share">Share</button>' : '<button class="btn btn--small" data-act="daily">Play</button>'}
+    </div>`
+}
+
+// The first solo game · offer a short guided game first
+export function askTutorial(yes: () => void, no: () => void): void {
+  const sheet = el(`
+    <div class="overlay" role="dialog" aria-modal="true" aria-label="First game">
+      <div class="sheet">
+        <h2 class="sheet__title">First time playing?</h2>
+        <p class="overlay__text">A short guided game against one bot shows you the basics as they come up.</p>
+        <button class="btn btn--primary" data-yes>Play the guided game</button>
+        <button class="btn btn--ghost" data-no>Skip · I know how to play</button>
+      </div>
+    </div>`)
+  sheet.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement
+    if (target.closest('[data-yes]')) {
+      sheet.remove()
+      yes()
+    } else if (target.closest('[data-no]') || target === sheet) {
+      sheet.remove()
+      no()
+    }
+  })
+  document.body.append(sheet)
 }
 
 // Your stats · kept only on this device
@@ -128,6 +173,7 @@ export function homeScreen(actions: HomeActions): Screen {
         ${actions.resume ? '<button class="btn btn--primary" data-act="resume">Continue last game</button>' : ''}
         <button class="btn ${actions.resume ? '' : 'btn--primary'}" data-act="solo">${actions.resume ? 'New solo game' : 'Play solo'}</button>
         <button class="btn" data-act="friends">Play with friends</button>
+        ${actions.daily ? dailyCardHTML(actions.daily.today, actions.daily.streak) : ''}
         <button class="btn btn--ghost home__howto" data-act="howto">How to play</button>
         <div data-stats></div>
         <div data-install></div>
@@ -182,6 +228,11 @@ export function homeScreen(actions: HomeActions): Screen {
       root.querySelector('.rejoin')?.remove()
     }
     if (act === 'stats') openStats()
+    if (act === 'daily') {
+      keepName()
+      actions.daily?.play()
+    }
+    if (act === 'daily-share' && actions.daily?.today) void shareDaily(actions.daily.today, actions.daily.streak)
     if (act === 'install') {
       if (installKind() === 'ios') openIosInstall()
       else void promptInstall().then(paintInstall)
@@ -314,6 +365,7 @@ export function rulesHTML(r: Rules): string {
   const rule = (key: keyof Rules) => String(r[key])
   return `
       <h2 class="group__title">House rules</h2>
+      <div class="presets" data-presets role="toolbar" aria-label="Rule presets"></div>
       <section class="group">
         ${select('data-rule', 'handSize', 'Starting hand', [5, 6, 7, 8, 9, 10].map((n) => ({ value: String(n), label: `${n} cards` })), rule('handSize'))}
         ${select('data-rule', 'stacking', 'Stacking', [
@@ -367,6 +419,55 @@ export function bindRules(root: HTMLElement, rules: Rules, onChange: () => void)
     timer?.classList.toggle('is-hidden', rules.fastTable)
   }
   sync()
+
+  // Presets · a row of chips over the house rules, the one matching the rules right now is filled
+  const presets = root.querySelector<HTMLElement>('[data-presets]')
+  const paintPresets = () => {
+    if (!presets) return
+    presets.innerHTML =
+      allPresets()
+        .map(
+          (p) => `<span class="preset ${matches(p, rules) ? 'is-on' : ''}">
+            <button class="preset__pick" data-preset="${esc(p.name)}" aria-pressed="${matches(p, rules)}">${esc(p.name)}</button>${
+              p.mine ? `<button class="preset__x" data-preset-x="${esc(p.name)}" aria-label="Delete ${esc(p.name)}">${CROSS}</button>` : ''
+            }</span>`,
+        )
+        .join('') + '<button class="preset preset--save" data-preset-save>+ Save current</button>'
+  }
+  // Writes the rules back into every switch and menu after a preset changes them
+  const paintInputs = () => {
+    const record = rules as unknown as Record<string, unknown>
+    root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-rule]').forEach((input) => {
+      const value = record[input.dataset.rule!]
+      if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = !!value
+      else input.value = String(value)
+    })
+  }
+  paintPresets()
+
+  presets?.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement
+    const name = target.closest<HTMLElement>('[data-preset]')?.dataset.preset
+    const drop = target.closest<HTMLElement>('[data-preset-x]')?.dataset.presetX
+    if (name) {
+      const preset = allPresets().find((p) => p.name === name)
+      if (!preset) return
+      Object.assign(rules, presetRules(preset, rules))
+      paintInputs()
+      sync()
+      paintPresets()
+      onChange()
+    } else if (drop) {
+      deletePreset(drop)
+      paintPresets()
+    } else if (target.closest('[data-preset-save]')) {
+      askName((typed) => {
+        savePreset(typed, rules)
+        paintPresets()
+      })
+    }
+  })
+
   root.addEventListener('change', (event) => {
     const input = event.target as HTMLInputElement | HTMLSelectElement
     const key = input.dataset.rule
@@ -376,8 +477,36 @@ export function bindRules(root: HTMLElement, rules: Rules, onChange: () => void)
     else if (['handSize', 'turnTimer', 'targetScore', 'daya'].includes(key)) record[key] = Number(input.value)
     else record[key] = input.value
     sync()
+    paintPresets()
     onChange()
   })
+}
+
+// A small sheet to name a preset
+function askName(done: (name: string) => void): void {
+  const sheet = el(`
+    <div class="overlay" role="dialog" aria-modal="true" aria-label="Save these rules">
+      <form class="sheet" data-form>
+        <h2 class="sheet__title">Save these rules</h2>
+        <input class="field__input" data-name maxlength="20" placeholder="Family night" autocomplete="off" />
+        <button class="btn btn--primary" type="submit">Save</button>
+        <button class="btn btn--ghost" type="button" data-cancel>Cancel</button>
+      </form>
+    </div>`)
+  const close = () => sheet.remove()
+  sheet.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement
+    if (target === sheet || target.closest('[data-cancel]')) close()
+  })
+  sheet.querySelector('[data-form]')!.addEventListener('submit', (event) => {
+    event.preventDefault()
+    const name = sheet.querySelector<HTMLInputElement>('[data-name]')!.value.trim()
+    if (!name) return
+    close()
+    done(name)
+  })
+  document.body.append(sheet)
+  sheet.querySelector<HTMLInputElement>('[data-name]')!.focus()
 }
 
 // The settings list · used as its own screen from home, and as a sheet during a game
@@ -392,7 +521,8 @@ export function settingsPanel(): HTMLElement {
           { value: 'light', label: 'Light' },
           { value: 'dark', label: 'Dark' },
         ], s.theme)}
-        ${toggle('data-setting', 'animations', 'Animations', 'Cards fly, land and bloom', s.animations)}
+        ${toggle('data-setting', 'animations', 'Animations', 'Cards fly, land, tilt and bloom · off keeps everything still', s.animations)}
+        ${toggle('data-setting', 'festivals', 'Festival themes', 'Diwali and Holi decorations around the festival days', s.festivals)}
         ${select('data-setting', 'handSort', 'Sort my hand', [
           { value: 'colour', label: 'By colour' },
           { value: 'number', label: 'By number' },

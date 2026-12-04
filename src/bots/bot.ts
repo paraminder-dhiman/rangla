@@ -4,9 +4,24 @@ import { chance, pick } from '../engine/random'
 import type { BotLevel } from '../engine/rules'
 import type { PlayerSummary, PlayerView } from '../engine/view'
 
+// Each bot gets a style for the round, so the table never plays the same way twice
+//   balanced · the steady default
+//   careful · holds wilds and +4s back until the end
+//   reckless · throws action cards and +4s early
+//   runner · loves getting rid of runs and pairs
+export type BotStyle = 'balanced' | 'careful' | 'reckless' | 'runner'
+export const BOT_STYLES: BotStyle[] = ['balanced', 'careful', 'reckless', 'runner']
+
 // Bots only ever see the same view a human player would · no peeking
-export function chooseTurn(view: PlayerView, level: BotLevel): Action {
+export function chooseTurn(view: PlayerView, level: BotLevel, style: BotStyle = 'balanced'): Action {
   const playable = view.hand.filter((card) => view.playable.includes(card.id))
+
+  // Jodi pass · close to going out, hand the partner your least useful card
+  if (view.canJodiPass && view.hand.length <= 3 && playable.length > 0 && (level !== 'easy' || chance(0.5))) {
+    const keep = playable[0]
+    const spare = view.hand.filter((c) => c.id !== keep.id && !isWild(c))
+    if (spare.length) return { type: 'jodiPass', cardId: spare.reduce((a, b) => ((b.value ?? 10) > (a.value ?? 10) ? b : a)).id }
+  }
 
   if (view.canChallenge && shouldChallenge(view, level)) return { type: 'challenge' }
 
@@ -21,14 +36,14 @@ export function chooseTurn(view: PlayerView, level: BotLevel): Action {
 
   // Runs and pairs get rid of more cards in one go · easy bots only spot them some of the time
   const combo = bestCombo(view, playable)
-  if (combo && (level !== 'easy' || chance(0.4))) {
+  if (combo && (style === 'runner' || level !== 'easy' || chance(0.4))) {
     const action: Action = { type: 'playMany', cardIds: combo.map((c) => c.id) }
     const last = combo[combo.length - 1]
     if (view.rules.sevenZero && last.kind === 'number' && last.value === 7) action.target = chooseSwap(view, level)
     return action
   }
 
-  const card = level === 'easy' ? pick(playable) : bestCard(view, playable, level)
+  const card = level === 'easy' && style === 'balanced' ? pick(playable) : bestCard(view, playable, level, style)
   return playAction(view, card, level)
 }
 
@@ -71,7 +86,7 @@ function playAction(view: PlayerView, card: Card, level: BotLevel): Action {
   return action
 }
 
-function bestCard(view: PlayerView, playable: Card[], level: BotLevel): Card {
+function bestCard(view: PlayerView, playable: Card[], level: BotLevel, style: BotStyle = 'balanced'): Card {
   const next = nextPlayer(view)
   const nextIsClose = next.count <= (level === 'hard' ? 3 : 2)
   const colourCounts = countColours(view.hand)
@@ -91,6 +106,12 @@ function bestCard(view: PlayerView, playable: Card[], level: BotLevel): Card {
     if (view.jodi && next.team === me(view).team && (card.kind === 'skip' || card.kind === 'draw2' || card.kind === 'wild4')) score -= 45
 
     if (card.colour) score += colourCounts[card.colour] * (level === 'hard' ? 4 : 2)
+
+    // Style · how this bot likes to play this round
+    if (style === 'careful' && isWild(card)) score += view.hand.length <= 3 ? 25 : -35
+    if (style === 'careful' && card.kind === 'draw2' && !nextIsClose) score -= 12
+    if (style === 'reckless' && card.kind !== 'number') score += card.kind === 'wild4' || card.kind === 'draw2' ? 35 : 20
+    if (style === 'runner' && card.kind === 'number') score += 8
 
     if (level === 'hard') {
       if (card.kind === 'number' && card.value === 0 && view.rules.sevenZero) {

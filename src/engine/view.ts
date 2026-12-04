@@ -1,5 +1,5 @@
 import { cardPoints, type Card, type Colour } from './cards'
-import { canPlayerPlay, holiWaiting, teamOf, topCard } from './moves'
+import { canJodiPass, canPlayerPlay, holiWaiting, teamOf, topCard } from './moves'
 import { jodiOn, type Rules } from './rules'
 import type { GameEvent, GameState } from './state'
 
@@ -42,6 +42,10 @@ export interface PlayerView {
   winner: string | null
   // Partners are on, so the table and results show teams
   jodi: boolean
+  // You can still slide a card to your partner this round
+  canJodiPass: boolean
+  // Won on an action card or a wild in a points game · the round scores double
+  grand: boolean
   holi: HoliView | null
   rules: Rules
   seq: number
@@ -80,6 +84,8 @@ export function viewFor(state: GameState, playerId: string, sinceSeq = 0): Playe
     catchable: state.catchable,
     winner: state.winner,
     jodi: jodiOn(state.rules, state.players.length),
+    canJodiPass: canJodiPass(state, playerId),
+    grand: !!state.grand,
     holi: state.holi
       ? { by: state.holi.by, picked: state.holi.picks[playerId] ?? null, waiting: holiWaiting(state) }
       : null,
@@ -92,6 +98,8 @@ export function viewFor(state: GameState, playerId: string, sinceSeq = 0): Playe
 // Other players only learn how many cards someone drew, never which ones
 function redact(event: GameEvent, playerId: string): GameEvent {
   if (event.type === 'draw' && event.playerId !== playerId) return { ...event, cards: [] }
+  // A Jodi pass is face down for everyone but the two partners
+  if (event.type === 'jodiPass' && event.from !== playerId && event.to !== playerId) return { ...event, card: { id: -1, kind: 'number', colour: null, value: null } }
   // You see the card you gave and the one you got · everyone else's passes stay face down
   if (event.type === 'holiPass') {
     return { ...event, moves: event.moves.map((m) => (m.from === playerId || m.to === playerId ? m : { ...m, card: { id: -1, kind: 'number', colour: null, value: null } })) }
@@ -102,7 +110,8 @@ function redact(event: GameEvent, playerId: string): GameEvent {
 // Points the winner earns from everyone else's hands · in Jodi, from every other team's hands
 export function roundPoints(state: GameState): number {
   const team = teamOf(state, state.winner!)
-  return state.players
+  const points = state.players
     .filter((p) => teamOf(state, p.id) !== team)
     .reduce((sum, p) => sum + p.hand.reduce((s, c) => s + cardPoints(c), 0), 0)
+  return state.grand ? points * 2 : points
 }

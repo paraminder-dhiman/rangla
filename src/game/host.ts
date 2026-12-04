@@ -1,7 +1,7 @@
-import { catchChance, chooseTurn, remembersToCall, thinkTime } from '../bots/bot'
+import { BOT_STYLES, catchChance, chooseTurn, remembersToCall, thinkTime, type BotStyle } from '../bots/bot'
 import { isReaction, REACTION_COOLDOWN, type Reaction } from './reactions'
 import { applyAction, holiFallback, holiWaiting, teamOf, timeoutAction, type Action, type MoveResult } from '../engine/moves'
-import { chance } from '../engine/random'
+import { chance, pick } from '../engine/random'
 import { turnSeconds, type Rules } from '../engine/rules'
 import { createGame, type GameState, type Seat } from '../engine/state'
 import { roundPoints, viewFor, type PlayerView } from '../engine/view'
@@ -44,6 +44,8 @@ export interface HostOptions {
   botReactions?: () => boolean
   // Rooms only · after two missed turns a bot plays for that player until they act again
   awayAfter?: number
+  // The daily deal · the same shuffle for everyone on the same day
+  seed?: number
 }
 
 type ReactionListener = (from: string, reaction: Reaction) => void
@@ -92,9 +94,18 @@ export class GameHost implements TableLink {
       this.reactedSeq = snapshot.state.seq
     } else {
       this.match = { round: 1, scores: Object.fromEntries(seats.map((s) => [s.id, 0])), lastRoundPoints: 0, matchWinner: null }
-      this.state = createGame(seats, rules, 0)
+      this.state = createGame(seats, rules, 0, options.seed)
       this.hold()
     }
+  }
+
+  // Each bot draws a fresh style every round, so they never all play alike
+  private styles = new WeakMap<object, Map<string, BotStyle>>()
+  private styleOf(botId: string): BotStyle {
+    let round = this.styles.get(this.state)
+    if (!round) this.styles.set(this.state, (round = new Map()))
+    if (!round.has(botId)) round.set(botId, pick(BOT_STYLES))
+    return round.get(botId)!
   }
 
   private hold(): void {
@@ -391,7 +402,7 @@ export class GameHost implements TableLink {
     if (state.winner || state.holi || bot.id !== botId) return
 
     const view = viewFor(state, botId, state.seq)
-    const action = chooseTurn(view, this.rules.botLevel)
+    const action = chooseTurn(view, this.rules.botLevel, this.styleOf(botId))
 
     if (action.type === 'play' && bot.hand.length === 2 && remembersToCall(this.rules.botLevel)) {
       applyAction(state, botId, { type: 'callLast' })

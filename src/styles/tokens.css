@@ -92,3 +92,17 @@
     --dur: 0ms;
   }
 }
+
+/* Animations off in Settings · nothing moves, nothing tilts */
+:root[data-motion='off'] {
+  --dur-fast: 0ms;
+  --dur: 0ms;
+}
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+:root[data-motion='off'] .hand__card.is-selected .card { transform: none; }

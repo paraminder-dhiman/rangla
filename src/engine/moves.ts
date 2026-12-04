@@ -1,7 +1,7 @@
 import { isWild, sameFace, type Card, type Colour } from './cards'
 import { shuffle } from './random'
 import { emit, type ComboKind, type DrawReason, type GameState, type HoliMove, type Player } from './state'
-import type { Rules } from './rules'
+import { jodiOn, type Rules } from './rules'
 
 export type Action =
   | { type: 'play'; cardId: number; colour?: Colour; target?: string }
@@ -14,6 +14,8 @@ export type Action =
   | { type: 'playMany'; cardIds: number[]; target?: string }
   // Back from being away · handled by the host, not the rules
   | { type: 'back' }
+  // Jodi · once a round, on your turn, slide one card to your partner
+  | { type: 'jodiPass'; cardId: number }
 
 export type MoveResult = { ok: true } | { ok: false; reason: string }
 
@@ -137,6 +139,8 @@ function runAction(state: GameState, playerId: string, action: Action): MoveResu
       return playMany(state, playerId, action.cardIds, action.target)
     case 'back':
       return OK
+    case 'jodiPass':
+      return jodiPass(state, playerId, action.cardId)
   }
 }
 
@@ -205,6 +209,8 @@ export function playCard(
     state.winner = playerId
     state.pendingDraw = 0
     state.pendingKind = null
+    // Grand finish · in points games, going out on an action card or a wild scores double
+    state.grand = state.rules.mode === 'points' && state.discardPile[state.discardPile.length - 1].kind !== 'number'
     emit(state, { type: 'win', playerId })
     return OK
   }
@@ -356,6 +362,39 @@ function knockOuts(state: GameState): void {
   if (state.holi && holiWaiting(state).length === 0) finishHoli(state)
 }
 
+// ─── Jodi pass ────────────────────────────────────────────────
+
+// Whether this player can still pass a card to their partner right now
+export function canJodiPass(state: GameState, playerId: string): boolean {
+  if (state.winner || state.holi || !jodiOn(state.rules, state.players.length)) return false
+  const index = indexOf(state, playerId)
+  if (index !== state.turn || state.drawnCardId !== null || state.pendingDraw > 0) return false
+  const player = state.players[index]
+  if (player.out || player.hand.length < 2 || state.jodiPassed?.includes(playerId)) return false
+  return !!partnerOf(state, playerId)
+}
+
+export function partnerOf(state: GameState, playerId: string): Player | null {
+  const team = teamOf(state, playerId)
+  return state.players.find((p) => p.id !== playerId && !p.out && teamOf(state, p.id) === team) ?? null
+}
+
+function jodiPass(state: GameState, playerId: string, cardId: number): MoveResult {
+  if (!canJodiPass(state, playerId)) return fail("You can't pass a card right now")
+  const player = state.players[indexOf(state, playerId)]
+  const card = player.hand.find((c) => c.id === cardId)
+  if (!card) return fail('Card not in hand')
+  const partner = partnerOf(state, playerId)!
+  player.hand = player.hand.filter((c) => c.id !== cardId)
+  partner.hand.push(card)
+  state.jodiPassed = [...(state.jodiPassed ?? []), playerId]
+  // Your turn carries on · if you're down to one card, it's time to call it
+  if (player.hand.length === 1 && !player.calledLast && state.rules.lastCardPenalty) state.catchable = playerId
+  if (partner.hand.length >= 2 && state.catchable === partner.id) state.catchable = null
+  emit(state, { type: 'jodiPass', from: playerId, to: partner.id, card })
+  return OK
+}
+
 // ─── Rangoli runs and pairs ───────────────────────────────────
 
 // Two identical cards, or three or more same-colour numbers in a row · wilds never join in
@@ -435,6 +474,8 @@ function playMany(state: GameState, playerId: string, cardIds: number[], target?
     state.winner = playerId
     state.pendingDraw = 0
     state.pendingKind = null
+    // Grand finish · in points games, going out on an action card or a wild scores double
+    state.grand = state.rules.mode === 'points' && state.discardPile[state.discardPile.length - 1].kind !== 'number'
     emit(state, { type: 'win', playerId })
     return OK
   }

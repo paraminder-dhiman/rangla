@@ -24,6 +24,8 @@ export interface Settings {
   textSize: TextSize
   leftHanded: boolean
   autoCall: boolean
+  festivals: boolean
+  tutorialDone: boolean
 }
 
 export interface Prefs {
@@ -51,6 +53,8 @@ export const DEFAULT_SETTINGS: Settings = {
   textSize: 'normal',
   leftHanded: false,
   autoCall: false,
+  festivals: true,
+  tutorialDone: false,
 }
 
 const KEY = 'rangla.prefs.v1'
@@ -101,6 +105,8 @@ function sanitizeSettings(input: unknown): Settings {
     textSize: oneOf(raw.textSize, ['normal', 'large'] as const, DEFAULT_SETTINGS.textSize),
     leftHanded: bool('leftHanded'),
     autoCall: bool('autoCall'),
+    festivals: bool('festivals'),
+    tutorialDone: bool('tutorialDone'),
   }
 }
 

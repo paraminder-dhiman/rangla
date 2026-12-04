@@ -37,7 +37,7 @@ const BASICS: Entry[] = [
   {
     key: 'points',
     title: 'Points games',
-    text: 'The winner scores what everyone else is holding · numbers count their value, actions 20, wilds 50.',
+    text: 'The winner scores what everyone else is holding · numbers count their value, actions 20, wilds 50. Go out on an action card or a wild for a grand finish: double points.',
     cards: [{ kind: 'number', colour: 'teal', value: 7 }, { kind: 'skip', colour: 'indigo' }, { kind: 'wild' }],
   },
   {
@@ -70,7 +70,7 @@ const RANGLA: Entry[] = [
   {
     key: 'jodi',
     title: 'Jodi (2v2)',
-    text: 'Teams of two, partners sit opposite. When one partner goes out, the jodi wins.',
+    text: 'Teams of two, partners sit opposite. When one partner goes out, the jodi wins. Once a round, on your turn, you can pass one card to your partner.',
     cards: [{ kind: 'number', colour: 'rani', value: 2 }, { kind: 'number', colour: 'teal', value: 2 }],
   },
   {
@@ -119,6 +119,7 @@ export function openHowTo(tab: Tab = 'basics', rule?: string): void {
           <button class="howto__tab" role="tab" data-tab="rangla">Rangla rules</button>
         </div>
         <ul class="howto__list" data-list></ul>
+        <button class="btn btn--ghost" data-guided>Play the guided game</button>
         <button class="btn btn--primary" data-done>Got it</button>
       </div>
     </div>`)
@@ -145,6 +146,11 @@ export function openHowTo(tab: Tab = 'basics', rule?: string): void {
   sheet.addEventListener('click', (event) => {
     const target = event.target as HTMLElement
     if (target === sheet || target.closest('[data-done]')) return close()
+    if (target.closest('[data-guided]')) {
+      close()
+      window.dispatchEvent(new Event('rangla-tutorial'))
+      return
+    }
     const tab = target.closest<HTMLElement>('[data-tab]')?.dataset.tab as Tab | undefined
     if (tab && tab !== current) {
       current = tab

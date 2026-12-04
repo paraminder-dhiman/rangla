@@ -1,3 +1,6 @@
+import { Coach } from './coach'
+import { dailyStreak, dailyToday, recordDaily } from './progress'
+import { shareDaily } from './daily'
 import { activeRangla, openTableRules, ruleEntry } from './howto'
 import { markTip, recordRound, recordRun, tipSeen } from './progress'
 import { cardLabel, COLOURS, isWild, type Card, type Colour } from '../engine/cards'
@@ -30,6 +33,8 @@ const ICON_SORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const COMBO_STEP = 120
 const RULES_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/></svg>'
 const BOT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01"/></svg>'
+const GIFT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14M8 8l4 4 4-4"/></svg>'
+const SPARK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg>'
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 const ICON_CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 const COLOUR_ORDER: Record<string, number> = { marigold: 0, rani: 1, teal: 2, indigo: 3 }
@@ -114,8 +119,18 @@ export class TableScreen implements Screen {
   // Solo games allow a few personal shortcuts, like auto-calling your last card
   private readonly solo: boolean
 
-  constructor(link: TableLink, me: string, onLeave: () => void, options: { solo?: boolean } = {}) {
+  // The daily deal's date, when this is today's deal
+  private readonly daily: string | null
+  // The guided first game
+  private readonly coach: Coach | null
+  // Turns you've taken this round · the daily deal's score
+  private myTurns = 0
+  private turnBefore: string | null = null
+
+  constructor(link: TableLink, me: string, onLeave: () => void, options: { solo?: boolean; daily?: string; tutorial?: boolean } = {}) {
     this.solo = !!options.solo
+    this.daily = options.daily ?? null
+    this.coach = options.tutorial ? new Coach() : null
     this.link = link
     this.me = me
     this.onLeave = onLeave
@@ -179,6 +194,7 @@ export class TableScreen implements Screen {
     window.removeEventListener('keydown', this.onKey)
     document.querySelector('.holi-hints')?.remove()
     if (this.giftTimer) clearTimeout(this.giftTimer)
+    this.coach?.close()
     document.removeEventListener('visibilitychange', this.onVisible)
     document.title = TITLE
     if (this.resultsTimer) clearTimeout(this.resultsTimer)
@@ -192,6 +208,10 @@ export class TableScreen implements Screen {
     this.deadline = update.deadline
 
     const events = update.view.events
+    // A turn of yours ends when play moves on from you
+    if (this.turnBefore === this.me && update.view.turn !== this.me) this.myTurns++
+    if (events.some((e) => e.type === 'start')) this.myTurns = 0
+    this.turnBefore = update.view.turn
     this.record(events)
     if (events.some((e) => e.type === 'start')) this.log = []
     for (const event of events) {
@@ -208,7 +228,8 @@ export class TableScreen implements Screen {
     else this.animate(events, before)
 
     this.turnAlert(update.view)
-    this.tip(update.view)
+    if (this.coach) this.coach.update(update.view, this.root, this.me)
+    else this.tip(update.view)
 
     this.root.querySelector('.overlay--results')?.remove()
     if (this.resultsTimer) clearTimeout(this.resultsTimer)
@@ -242,6 +263,11 @@ export class TableScreen implements Screen {
       if (event.type === 'win' && !this.counted) {
         this.counted = true
         const view = this.view!
+        if (this.daily) recordDaily({ date: this.daily, won: event.playerId === this.me, turns: this.myTurns })
+        if (this.coach) {
+          this.coach.finish()
+          continue
+        }
         const winner = view.players.find((p) => p.id === event.playerId)
         const mine = view.players.find((p) => p.id === this.me)
         recordRound(!!winner && (winner.id === this.me || (view.jodi && winner.team === mine?.team)), view.jodi)
@@ -301,9 +327,12 @@ export class TableScreen implements Screen {
     return !!view.holi && !view.winner && view.holi.waiting.includes(this.me)
   }
 
-  // Cards you can tap right now · playable cards, or any card while passing for Holi
+  // Picking a card to slide to your Jodi partner
+  private jodiPicking = false
+
+  // Cards you can tap right now · playable cards, or any card while passing for Holi or to your partner
   private tappable(view: PlayerView, cardId: number): boolean {
-    return this.passing(view) ? view.hand.some((c) => c.id === cardId) : view.playable.includes(cardId)
+    return this.passing(view) || this.jodiPicking ? view.hand.some((c) => c.id === cardId) : view.playable.includes(cardId)
   }
 
   // Jodi numbers as players see them · Jodi 1, Jodi 2 and so on
@@ -402,11 +431,19 @@ export class TableScreen implements Screen {
 
     const me = view.players[meIndex]
     const calledBadge = me.calledLast && me.count === 1
+    // Jodi pass · once a round on your turn, slide a card to your partner
+    if (!view.canJodiPass) this.jodiPicking = false
+    const partner = view.jodi ? view.players.find((p) => p.id !== this.me && p.team === me.team) : null
+    const jodiPill =
+      view.canJodiPass && partner
+        ? `<button class="power power--jodi ${this.jodiPicking ? 'is-on' : ''}" data-act="jodipass" aria-pressed="${this.jodiPicking}">${GIFT}${this.jodiPicking ? 'Pick a card · cancel' : `Pass to ${esc(partner.name)}`}</button>`
+        : ''
     $(this.root, '[data-me-head]').innerHTML = `
       <span class="me__avatar ${calledBadge ? 'is-called' : ''}">${next === this.me ? '<span class="next-tag" aria-hidden="true">NEXT</span>' : ''}${avatarHTML(me.avatar)}${calledBadge ? '<span class="me__last">LAST</span>' : ''}</span>
       <span class="me__name ${myTurn ? 'is-turn' : ''}">${esc(me.name)}</span>
       ${me.out ? '' : `<span class="seat__count me__count" aria-label="${me.count} ${me.count === 1 ? 'card' : 'cards'}">${me.count}</span>`}
-      ${myTurn ? `<span class="turn-pill turn-pill--${view.currentColour}">Your turn</span>` : ''}
+      ${myTurn && !jodiPill ? `<span class="turn-pill turn-pill--${view.currentColour}">Your turn</span>` : ''}
+      ${jodiPill}
       ${view.catchable === this.me ? '<span class="me__warn">Call it before someone catches you</span>' : ''}
       ${me.away ? '<button class="me__away" data-act="back">A bot is playing for you · tap to take back</button>' : ''}
       ${me.out ? '<span class="me__warn">You\'re out · Daya</span>' : ''}
@@ -492,6 +529,33 @@ export class TableScreen implements Screen {
     document.body.append(layer)
   }
 
+  // A Jodi pass · your card flies face up to your partner, or theirs lands in your hand with a tag
+  private jodiPassed(event: Extract<GameEvent, { type: 'jodiPass' }>, before: Snapshot): void {
+    const duration = motion.flyDuration * 1.8
+    if (event.from === this.me) {
+      const rect = before.cards.get(event.card.id)
+      const to = this.seatEl(event.to)?.querySelector('.seat__avatar')?.getBoundingClientRect()
+      ghost(rect, to, 0, { html: cardHTML(event.card), endScale: to && rect ? to.width / rect.width : 0.35, fade: false, duration, arc: 40 })
+      return
+    }
+    if (event.to !== this.me) return
+    const from = before.seats.get(event.from)
+    const button = this.root.querySelector<HTMLElement>(`[data-hand] [data-card="${event.card.id}"]`)
+    const flight = reducedMotion() || !from || !button ? 0 : duration
+    if (flight && from && button) {
+      const to = button.getBoundingClientRect()
+      ghost(new DOMRect(from.left, from.top, from.width, from.width * 1.5), to, 0, { endScale: to.width / from.width, fade: false, duration, arc: 40 })
+    }
+    this.gift = { cardId: event.card.id, from: event.from, lands: Date.now() + flight, until: Date.now() + flight + 2500 }
+    if (this.giftTimer) clearTimeout(this.giftTimer)
+    this.render()
+    setTimeout(() => this.view && this.render(), flight)
+    this.giftTimer = setTimeout(() => {
+      this.gift = null
+      if (this.view) this.render()
+    }, flight + 2500)
+  }
+
   // Cards move round the table at once · yours face up to the next seat, the rest face down, and the one you get turns over as it lands
   private holiPass(moves: Extract<GameEvent, { type: 'holiPass' }>['moves'], before: Snapshot): void {
     const duration = motion.flyDuration * 2.2
@@ -536,7 +600,10 @@ export class TableScreen implements Screen {
     let text: string
 
     const holi = view.holi
-    if (view.winner) text = this.winText(view)
+    if (this.jodiPicking && !view.winner) {
+      const mate = view.players.find((p) => p.id !== this.me && p.team === view.players.find((q) => q.id === this.me)!.team)
+      text = `Pick a card to pass to ${esc(mate?.name ?? 'your partner')}`
+    } else if (view.winner) text = this.winText(view)
     else if (holi && this.passing(view)) {
       const meAt = view.players.findIndex((p) => p.id === this.me)
       let next = meAt
@@ -675,6 +742,11 @@ export class TableScreen implements Screen {
     }
     if (target.closest('[data-act="rules"]') && this.view) return openTableRules(this.view.rules, this.view.jodi)
     if (target.closest('[data-act="back"]')) return void this.link.dispatch(this.me, { type: 'back' })
+    if (target.closest('[data-act="jodipass"]') && this.view) {
+      this.jodiPicking = !this.jodiPicking
+      this.select(null)
+      return this.render()
+    }
     if (target.closest('[data-discard]') && !this.suppressClick) return this.openHistory()
 
     // The combo button plays the lifted cards, so it runs before a tap elsewhere puts them down
@@ -765,6 +837,11 @@ export class TableScreen implements Screen {
       // Putting back the first card · the next one leads, if it can be played
       const [lead, ...rest] = this.extra
       return this.tappable(view, lead) ? this.select(lead, rest) : this.select(null)
+    }
+
+    if (this.jodiPicking) {
+      this.jodiPicking = false
+      return this.send({ type: 'jodiPass', cardId })
     }
 
     if (!this.tappable(view, cardId)) {
@@ -1063,10 +1140,19 @@ export class TableScreen implements Screen {
     if (this.link.toLobby) next += '<button class="btn" data-result="lobby">Back to the lobby</button>'
     if (!this.link.canControl) next = '<p class="waiting">Waiting for the host</p>'
 
+    // The daily deal · one counted try, so the result and a way to share it replace Play again
+    const daily = this.daily ? dailyToday() : null
+    if (this.daily) {
+      next = daily
+        ? `<p class="daily-result">${daily.won ? `Won in ${daily.turns} ${daily.turns === 1 ? 'turn' : 'turns'}` : 'Not today · try again tomorrow'} · ${dailyStreak()}-day streak</p><button class="btn btn--primary" data-result="share">Share</button>`
+        : ''
+    }
+
     const sheet = el(`
       <div class="overlay overlay--results" role="dialog" aria-modal="true" aria-label="${esc(title)}">
         <div class="sheet">
           ${duo}
+          ${view.grand ? `<span class="grand-tag">${SPARK}Grand finish · points ×2</span>` : ''}
           <h2 class="sheet__title sheet__title--big">${esc(title)}</h2>
           ${how ? `<p class="result-how">${esc(how)}</p>` : ''}
           ${scores}
@@ -1082,6 +1168,7 @@ export class TableScreen implements Screen {
       if (choice === 'again') this.link.newMatch()
       if (choice === 'lobby') this.link.toLobby?.()
       if (choice === 'home') this.onLeave()
+      if (choice === 'share' && daily) void shareDaily(daily, dailyStreak()).then((note) => note && this.toast(note))
     })
     this.root.append(sheet)
   }
@@ -1477,6 +1564,10 @@ export class TableScreen implements Screen {
           sounds.add('deal')
           this.holiPass(event.moves, before)
           break
+        case 'jodiPass':
+          sounds.add('deal')
+          this.jodiPassed(event, before)
+          break
         case 'reshuffle':
           notes.push('Reshuffled the pile')
           break
@@ -1528,6 +1619,8 @@ export class TableScreen implements Screen {
         return event.guilty ? `${who(event.challengerId)} caught a bluff` : `${who(event.challengerId)} lost a challenge · +6`
       case 'reshuffle':
         return 'Pile reshuffled'
+      case 'jodiPass':
+        return event.to === this.me ? `${who(event.from)} passed you ${event.card.id === -1 ? 'a card' : cardLabel(event.card)}` : `${who(event.from)} passed a card to ${event.to === this.me ? 'you' : this.name(event.to)}`
       case 'combo':
         return `${who(event.playerId)} played ${event.kind === 'run' ? `a Rangoli run of ${event.count}` : 'a pair'}`
       case 'holi':

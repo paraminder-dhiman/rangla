@@ -1,5 +1,5 @@
 import { buildDeck, type Card, type Colour } from './cards'
-import { shuffle } from './random'
+import { seededShuffle, shuffle } from './random'
 import { DEFAULT_RULES, deckCopiesFor, jodiOn, type Rules } from './rules'
 
 export interface Player {
@@ -59,6 +59,7 @@ export type EventBody =
   | { type: 'reshuffle' }
   | { type: 'combo'; playerId: string; kind: ComboKind; count: number }
   | { type: 'holi'; playerId: string }
+  | { type: 'jodiPass'; from: string; to: string; card: Card }
   | { type: 'holiPass'; moves: HoliMove[] }
   | { type: 'out'; playerId: string; count: number }
   | { type: 'win'; playerId: string }
@@ -85,6 +86,10 @@ export interface GameState {
   drawnCardId: number | null
   challenge: Challenge | null
   holi?: HoliPass | null
+  // Jodi pass · who has already slid a card to their partner this round
+  jodiPassed?: string[]
+  // Points games · the round was won on an action card or a wild, so it scores double
+  grand?: boolean
   log: GameEvent[]
   seq: number
 }
@@ -97,8 +102,9 @@ export function emit(state: GameState, body: EventBody): void {
   if (state.log.length > LOG_LIMIT) state.log.splice(0, state.log.length - LOG_LIMIT)
 }
 
-export function createGame(seats: Seat[], rules: Rules = DEFAULT_RULES, firstTurn = 0): GameState {
-  const drawPile = shuffle(buildDeck(deckCopiesFor(seats.length), rules.holi))
+export function createGame(seats: Seat[], rules: Rules = DEFAULT_RULES, firstTurn = 0, seed?: number): GameState {
+  const deck = buildDeck(deckCopiesFor(seats.length), rules.holi)
+  const drawPile = seed === undefined ? shuffle(deck) : seededShuffle(deck, seed)
   const pairs = jodiOn(rules, seats.length)
   const players: Player[] = seats.map((seat, i) => ({
     id: seat.id,

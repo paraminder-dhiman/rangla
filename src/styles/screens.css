@@ -482,3 +482,22 @@
 .qr__box { padding: 10px; border-radius: 14px; background: #fff; }
 .qr__box svg { display: block; width: 156px; height: 156px; }
 .qr span { color: var(--muted); font-size: 12.5px; }
+
+/* Rule presets · chips over the house rules */
+.presets { display: flex; gap: 8px; overflow-x: auto; margin: 0 0 10px; padding: 2px; scrollbar-width: none; }
+.presets::-webkit-scrollbar { display: none; }
+.preset { flex: none; display: inline-flex; align-items: center; min-height: 38px; border-radius: 19px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+.preset__pick { min-height: 38px; padding: 0 14px; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.preset__x { display: grid; place-items: center; width: 26px; height: 26px; margin: 0 6px 0 -8px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; opacity: 0.6; cursor: pointer; }
+.preset__x svg { width: 13px; height: 13px; }
+.preset.is-on { background: var(--ink); color: var(--on-ink); box-shadow: none; }
+.preset--save { padding: 0 14px; border: 1.5px dashed var(--line); background: none; box-shadow: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+
+/* Daily deal card on home */
+.daily { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.daily__date { flex: none; display: grid; place-items: center; width: 44px; height: 48px; border-radius: 10px; background: var(--ink); color: var(--on-ink); line-height: 1; }
+.daily__date b { font-size: 19px; }
+.daily__date small { font-size: 10px; letter-spacing: 0.06em; opacity: 0.75; }
+.daily__text { display: flex; flex-direction: column; min-width: 0; font-size: 15px; font-weight: 600; }
+.daily__text span { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.daily .btn { flex: none; margin-left: auto; min-height: 38px; padding: 0 16px; }

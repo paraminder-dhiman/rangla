@@ -130,3 +130,36 @@ describe('Pairs', () => {
     host.destroy()
   })
 })
+
+describe('0.9 rules', () => {
+  it('grand finish doubles a points round won on an action card', async () => {
+    const { roundPoints } = await import('./view')
+    const last = act('skip', 'teal')
+    const state = setup([[last], [num('rani', 9)], [num('rani', 7)]], num('teal', 5), { mode: 'points' })
+    applyAction(state, 'p1', { type: 'play', cardId: last.id })
+    expect(state.grand).toBe(true)
+    expect(roundPoints(state)).toBe(32)
+    const plain = num('teal', 3)
+    const other = setup([[plain], [num('rani', 9)]], num('teal', 5), { mode: 'points' })
+    applyAction(other, 'p1', { type: 'play', cardId: plain.id })
+    expect(roundPoints(other)).toBe(9)
+  })
+
+  it('jodi pass slides one card to your partner, once a round, on your turn', () => {
+    const give = num('rani', 9)
+    const state = setup([[give, num('teal', 1), num('teal', 2)], [num('rani', 1)], [num('rani', 2)], [num('rani', 3)]], num('teal', 5), { jodi: true })
+    expect(applyAction(state, 'p2', { type: 'jodiPass', cardId: state.players[1].hand[0].id }).ok).toBe(false)
+    expect(applyAction(state, 'p1', { type: 'jodiPass', cardId: give.id }).ok).toBe(true)
+    expect(state.players[2].hand).toContain(give)
+    expect(state.turn).toBe(0)
+    expect(applyAction(state, 'p1', { type: 'jodiPass', cardId: state.players[0].hand[0].id }).ok).toBe(false)
+  })
+
+  it('deals the same daily shuffle for the same seed', () => {
+    const a = createGame(seats(4), DEFAULT_RULES, 0, 1234)
+    const b = createGame(seats(4), DEFAULT_RULES, 0, 1234)
+    expect(a.players[0].hand.map((c) => c.id)).toEqual(b.players[0].hand.map((c) => c.id))
+    const c = createGame(seats(4), DEFAULT_RULES, 0, 99)
+    expect(c.players[0].hand.map((x) => x.id)).not.toEqual(a.players[0].hand.map((x) => x.id))
+  })
+})

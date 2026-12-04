@@ -61,3 +61,40 @@ button {
   font-size: 14px;
   color: var(--muted);
 }
+
+/* ─── Festivals · decorations for a few days around Diwali and Holi ─── */
+:root[data-festival='diwali'] body::before {
+  content: '';
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: env(safe-area-inset-top, 0);
+  z-index: 3;
+  height: 26px;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='30' viewBox='0 0 40 30'%3E%3Cpath d='M0 3 Q20 9 40 3' stroke='%238a5a2b' stroke-width='1.6' fill='none'/%3E%3Cpath d='M10 5 q5 11 0 17 q-5 -6 0 -17z' fill='%232f7a3e'/%3E%3Ccircle cx='30' cy='16' r='7' fill='%23F4A51C'/%3E%3Ccircle cx='30' cy='16' r='3.2' fill='%23E8771A'/%3E%3Cpath d='M30 6v3' stroke='%238a5a2b' stroke-width='1.2'/%3E%3C/svg%3E") repeat-x 0 0 / 40px 26px;
+}
+:root[data-festival='diwali'] .table { padding-top: 18px; }
+:root[data-festival='diwali'] .piles::before,
+:root[data-festival='diwali'] .piles::after {
+  content: '';
+  position: absolute;
+  bottom: -30px;
+  width: 40px;
+  height: 31px;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='34' viewBox='0 0 44 34'%3E%3Cpath d='M22 2c4 6 5 10 0 15c-5-5-4-9 0-15z' fill='%23F4A51C'/%3E%3Cpath d='M22 7c2 3 2 6 0 8c-2-2-2-5 0-8z' fill='%23fff3c4'/%3E%3Cpath d='M4 20h36c-2 8-9 12-18 12S6 28 4 20z' fill='%23b5532a'/%3E%3Cpath d='M4 20h36' stroke='%237d3318' stroke-width='2'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+:root[data-festival='diwali'] .piles::before { left: -6px; }
+:root[data-festival='diwali'] .piles::after { right: -6px; }
+
+/* Holi · soft gulal washes behind everything */
+:root[data-festival='holi'] .table,
+:root[data-festival='holi'] .screen {
+  background-image:
+    radial-gradient(circle at 8% 18%, rgba(214, 51, 108, 0.16), transparent 34%),
+    radial-gradient(circle at 92% 10%, rgba(244, 165, 28, 0.18), transparent 32%),
+    radial-gradient(circle at 88% 82%, rgba(15, 127, 116, 0.15), transparent 34%),
+    radial-gradient(circle at 6% 74%, rgba(85, 89, 192, 0.15), transparent 32%);
+  background-attachment: fixed;
+}
